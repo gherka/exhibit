@@ -156,7 +156,7 @@ def generate_user_linked_anon_df(
     # DANGER WHEN REVERSING THE DICT - SAME VALUES IN MULTIPLE COLUMNS WILL BE LOST
     rev_label_lookup = {key:value for value, key in new_label_lookup.items()}
     # linked columns dispersion list
-    lcd = [spec_dict["columns"][col]["dispersion"] for col in linked_cols]
+    lcd = [spec_dict["columns"][col].get("dispersion", 0) for col in linked_cols]
 
     # if re-creating linked values from a pre-generated sequence, reverse the dict to
     # get the numerical mapping as expected, also changing the dtype for performance.

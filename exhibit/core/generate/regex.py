@@ -25,39 +25,39 @@ def generate_regex_column(anon_pattern, name, size, target_uniques=None):
     '''
     # ensure that each column gets a unique (except for anagrams) seed
     column_seed = sum(ord(x) for x in name)
-    
+
     static_quant_pattern = r"[^\]]\{\d+\}"
-    static_string = anon_pattern
-    
+    static_string = anon_pattern.removeprefix("regex=")
+
     for match in re.finditer(static_quant_pattern, anon_pattern):
         if match:
             char = match.group()[0]
             repeat = int(match.group()[2])
             static_string = static_string.replace(match.group(), char*repeat)
-    
-    
+
+
     class_pattern = r"(\[.*?\])(\{\d+\})?"
-    
+
     match_lookup = {}
 
     temp_string = static_string
-    
+
     for match in re.finditer(class_pattern, static_string):
         if match:
             match_placeholder = f"match{match.start()}"
             temp_string = temp_string.replace(match.group(), match_placeholder, 1)
             match_lookup[match_placeholder] = match.group()
-    
+
     static_series = pd.Series([temp_string]*size)
-    
+
     repl_series_dict = {}
-    
+
     for i, items in enumerate(match_lookup.items()):
         placeholder, pattern = items
         rng = np.random.default_rng(seed=column_seed + i)
         repl_series = pd.Series(_generate_random_class_characters(pattern, size, rng))
         repl_series_dict[placeholder] = repl_series
-        
+
     regex_series = _recursive_concat_series(static_series, repl_series_dict)
     regex_series.name = name
 
@@ -70,7 +70,7 @@ def generate_regex_column(anon_pattern, name, size, target_uniques=None):
         raise ValueError(
             f"The number of uniques specified for {name} is too high"
             " given the regex pattern.")
-    
+
     # create a new RNG generator with a fixed seed
     rng = np.random.default_rng(seed=0)
     limited_regex_series = pd.Series(
@@ -87,10 +87,10 @@ def _recursive_concat_series(static_series, repl_series):
     check if a pattern match can be found and "splice" the
     replacement series.
     '''
-    
+
     pattern = "match[0-9]+"
     match = re.search(pattern, static_series.loc[0])
-    
+
     if not match:
         return static_series
 
@@ -99,16 +99,16 @@ def _recursive_concat_series(static_series, repl_series):
         repl_series[match.group()] +
         static_series.str.slice(match.end())
     )
-    
+
     return _recursive_concat_series(final_series, repl_series)
 
 def _generate_random_class_characters(pattern, size, rng):
     '''
     Currently, no accounting is made for the number of unique values
     that the user expects from the column - in future, run a validator
-    to check that the given pattern supports the desired number of 
+    to check that the given pattern supports the desired number of
     unique values.
-    
+
     Returns a list
     '''
     #default quantifier is 1
@@ -123,7 +123,7 @@ def _generate_random_class_characters(pattern, size, rng):
         pattern = pattern[:quant_s]
     #drop square brackets around the quantifier, e.g {2}
     pattern = pattern[1:-1]
-    
+
     #if class is given as a range, split on -
     #exclude [ \ ] ^ _ ` characters (use list for those)
     if "-" in pattern:
@@ -144,10 +144,10 @@ def _generate_random_class_characters(pattern, size, rng):
         valid_ords = list(all_ords - excl_ords)
         result_array = rng.choice(valid_ords, size=(size, quant))
         result = ["".join(chr(x) for x in y) for y in result_array]
-    
+
     #pattern given as a list of characters [abc]
     else:
         result_array = rng.integers(0, len(pattern), size=(size, quant))
         result = ["".join(pattern[x] for x in y) for y in result_array]
-    
+
     return result
