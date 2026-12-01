@@ -50,6 +50,10 @@ def generate_weights_table(spec_dict, target_cols):
 
     for cat_col in target_cols:
 
+        # paired columns don't need weights as they follow their parent's
+        if is_paired(spec_dict, cat_col):
+            continue
+
         val_count = spec_dict["columns"][cat_col]["uniques"]
         equal_weight = 1 / val_count
         full_anon_flag = False
@@ -177,11 +181,16 @@ def target_columns_for_weights_table(spec_dict):
 
     fixed_sql_sets = ["random", "mountains", "birds", "patients"]
 
-    cat_cols = spec_dict["metadata"]["categorical_columns"] #includes linked
+    cat_cols = spec_dict["metadata"]["categorical_columns"] # includes linked
     cat_cols_set = set(cat_cols)
 
-    #drop columns, like(paired / regex columns) that we don't expect to have num. weights
+    # drop columns, like(paired / regex columns) that we don't expect to have num. weights
     for cat_col in cat_cols:
+
+        if is_paired(spec_dict, cat_col):
+            cat_cols_set.remove(cat_col)
+            continue
+
         anon_set = spec_dict["columns"][cat_col]["anonymising_set"]
 
         # if we're missing original_values, there can be no weights

@@ -1795,8 +1795,15 @@ class ChildCategoricalColumn(BaseColumn):
       Keeping the two sides consistent is the caller's responsibility.
     - miss_probability is stored on the child, independently of the parent's. It
       can diverge from the parent's.
-    - Unlike CategoricalColumn, there are no uniques, cross_join, dispersion or
-      anonymising_set here; all of these follow the parent.
+    - Unlike CategoricalColumn, there are no uniques, cross_join or anonymising_set here;
+      all of these follow the parent. Dispersion (variation for hierarchical linkage) is
+      special in that it's set to 0 so that a parent column's value will never be followed
+      by a non-paired child value.
+    - To support using anon DB columns to alias child column values (HB code is paired to
+      HB name, and aliased using mountains.peak column), there is an optional key
+      called db_column_name. Users can add it manuall to YAML / ExhibitSpec, but it won't
+      appear by default because it's a very niche use case. DB name is still controlled by
+      the parent's anon_set.
 
     Parameters
     ----------
@@ -1818,12 +1825,16 @@ class ChildCategoricalColumn(BaseColumn):
         "parent_name",
         "original_values",
         "miss_probability",
+        "db_column_name"
     )
 
     def __init__(self, name, parent_name, miss_proba):
 
         # make sure we run the init of the parent BaseColumn class
         super().__init__()
+
+        # we don't expose dispersion, but it's always set to zero
+        self.dispersion = 0
 
         # canonical keys that user sees in YAML spec / UI
         self["name"]                         = name

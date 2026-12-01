@@ -21,6 +21,7 @@ from pandas.api.types import is_numeric_dtype, is_datetime64_dtype, is_bool_dtyp
 
 # Exhibit imports
 from .constants import ORIGINAL_VALUES_PAIRED
+from .spec import ChildCategoricalColumn
 
 def path_checker(path_string):
     '''
@@ -291,6 +292,11 @@ def exceeds_inline_limit(spec_dict, col):
     Returns true if the number of unique values in a column
     exceeds category threshold parameter given at spec generation
     '''
+
+    # this check should only run against non-child categorical columns
+    # because their inline_limit follows the parent
+    assert not isinstance(spec_dict[col], ChildCategoricalColumn)
+
     result = (
         spec_dict["columns"][col]["uniques"] >
         spec_dict["metadata"]["inline_limit"]
@@ -377,7 +383,9 @@ def float_or_int(series):
 def is_paired(spec_dict, col_name):
     '''
     Tiny function to check if given column is a paired one
-    Only categorical columns can be paired
+    Only categorical columns can be paired.
+
+    This specifically captures only "child" paired columns.
     '''
 
     if spec_dict["columns"][col_name]["type"] != "categorical":

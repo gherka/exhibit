@@ -15,7 +15,7 @@ import pandas as pd
 import numpy as np
 
 # Exhibit import
-from ..utils import exceeds_inline_limit
+from ..utils import exceeds_inline_limit, is_paired
 from ..sql import query_exhibit_database
 from ..constants import MISSING_DATA_STR, ORIGINAL_VALUES_PAIRED
 
@@ -479,6 +479,10 @@ class _LinkedDataGenerator:
         inline_limit = spec_dict["metadata"]["inline_limit"]
 
         for i, col_name in enumerate(reversed(self.linked_cols)):
+
+            if is_paired(spec_dict, col_name):
+                continue
+
             if spec_dict["columns"][col_name]["uniques"] <= inline_limit:
                 self.base_col = col_name
                 self.base_col_pos = len(self.linked_cols) - (i + 1)
@@ -521,6 +525,13 @@ class _LinkedDataGenerator:
             filter_cols = []
 
             for col in self.linked_cols:
+
+                # paired column can either have a matching DB name or use an alias from the
+                # optional db_column_name attribute
+                if is_paired(self.spec_dict, col):
+                    if (alias_name := self.spec_dict["columns"][col].get("db_column_name", None)):
+                        filter_cols.append(alias_name)
+                    continue
 
                 col_anon_set = self.spec_dict["columns"][col]["anonymising_set"]
 
