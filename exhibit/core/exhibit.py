@@ -119,6 +119,7 @@ class Exhibit:
         self.derived_columns_first = derived_columns_first
         self.verbose = verbose
 
+        self.spec = None
         self.spec_dict = None
         self.df = None
         self.anon_df = None
@@ -163,8 +164,8 @@ class Exhibit:
 
             )
 
-            spec_dict = new_spec.to_dict()
-            self.spec_dict = spec_dict
+            self.spec      = new_spec
+            self.spec_dict = new_spec.to_dict()
 
         return self
 
@@ -175,7 +176,7 @@ class Exhibit:
         '''
 
         if spec_yaml is None:
-            spec_yaml = generate_YAML_string(self.spec_dict)
+            spec_yaml = self.spec.to_yaml()
 
         if self.output is None:
             output_path = self.source.stem + "_SPEC" + ".yml"
@@ -513,7 +514,7 @@ class Exhibit:
 
             # special case for when user wants to edit demo spec before saving it
             if self.output == "specification": #pragma: no cover
-                return Specification(self.spec_dict)
+                return self.spec
 
             self.write_spec()
             return None
@@ -533,24 +534,3 @@ class Exhibit:
         raise RuntimeError( #pragma: no cover
             "Generation command not recognized. Please initialise Exhibit "
             "with a valid command.")
-
-class Specification(UserDict): #pragma: no cover
-    '''
-    A dictionary adapter class to make editing the specification easier. In addition
-    to the standard dictionary behaviour it implements a single public method called
-    write_spec which will transform the underlying dictionary into a YAML string and
-    write it to the file path provided.
-    '''
-    def write_spec(self, path):
-        '''
-        Save the dictionary to a YAML file
-
-        Parameters:
-          path : str
-            Valid path where the YAML specification should be saved
-        '''
-
-        spec_yaml = generate_YAML_string(self.data)
-
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(spec_yaml)

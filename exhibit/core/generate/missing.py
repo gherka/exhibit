@@ -9,10 +9,10 @@ from itertools import groupby
 import numpy as np
 import pandas as pd
 
-# Exhibit 
+# Exhibit
 from ..constants import MISSING_DATA_STR
 from ..constraints import clean_up_constraint_string, get_constraint_mask
-from ..utils import get_attr_values
+from ..utils import get_attr_values, is_paired
 from .continuous import generate_cont_val, scale_continuous_column
 
 # EXPORTABLE METHODS & CLASSES
@@ -62,7 +62,7 @@ class MissingDataGenerator:
         self.spec_dict, "type", col_names=True, types=["geospatial"])]
 
         standalone_cols = (
-            set(self.spec_dict["columns"].keys()) - 
+            set(self.spec_dict["columns"].keys()) -
             {col for col_set in missing_link_cols for col in col_set} -
             set(self.spec_dict.get("derived_columns", {}).keys()) -
             set(self.spec_dict["metadata"].get("uuid_columns", set()) or set()) -
@@ -80,22 +80,22 @@ class MissingDataGenerator:
 
             # special case for user linked columns which can have "Missing data" already
             # if it appeared in the source for the linkage along with its probability.
-            # hierarchical linkage is not affected because having multiple NAN CAs for 
+            # hierarchical linkage is not affected because having multiple NAN CAs for
             # different HBs, for example, means the linkage is no longer hierarchical
             # and doesn't map 1 to many and is instead many to many.
-            
+
             if any(self.nan_data[col_name] == MISSING_DATA_STR):
                 self.nan_data[col_name] = (
                         self.nan_data[col_name].map(
                             lambda x: pd.NA if x == MISSING_DATA_STR else x))
                 continue
-            
+
             miss_pct = self.spec_dict["columns"][col_name]["miss_probability"]
             rands = rng.random(size=self.nan_data.shape[0]) # pylint: disable=no-member
             col_type = self.spec_dict["columns"][col_name]["type"]
             miss_value = pd.NaT if col_type == "date" else np.nan
             repl_column = self.nan_data[col_name]
-            
+
             # numpy default type detection messes up date columns in Pandas
             if col_type == "date":
                 repl_column = np.array(self.nan_data[col_name], dtype=object)
@@ -112,10 +112,10 @@ class MissingDataGenerator:
 
         #2) Generate nulls in linked and paired columns
         for cols in missing_link_cols:
-            
+
             # reset the generator for each column (keeping the seed to maintain links)
             rng = np.random.default_rng(seed=0)
-         
+
             # miss probability will be the same for all columns in cols
             miss_pct = self.spec_dict["columns"][next(iter(cols))]["miss_probability"]
             # rands is shared for all columns in cols
@@ -142,7 +142,7 @@ class MissingDataGenerator:
                 (np.nan, ) * len(geo_cols),
                 self.nan_data.loc[:, geo_cols]
             )
-            
+
         #4) Generate nulls in indices explicitly defined in custom_constraints
         make_null_idx = self._find_make_null_idx()
 
@@ -169,19 +169,19 @@ class MissingDataGenerator:
 
         cat_mask = self.nan_data[cat_cols].isna().any(axis=1)
         self.nan_data[cat_cols] = self.nan_data[cat_cols].fillna(MISSING_DATA_STR)
-        
+
         for num_col in num_cols:
 
             # reset the generator for each column
             rng = np.random.default_rng(seed=0)
-           
+
             # Extract relevant num col variables from the user spec
             num_col_dict = self.spec_dict["columns"][num_col]
 
             dist = num_col_dict["distribution"]
             dist_params = num_col_dict["distribution_parameters"]
             precision = num_col_dict["precision"]
-            
+
             # if it's already NA, don't re-generate; it's NA for a reason!
             num_mask = self.nan_data[num_col].isna()
             mask = cat_mask & ~num_mask
@@ -237,7 +237,7 @@ class MissingDataGenerator:
 
         Returns a list with sets of columns
         '''
-        
+
         result = []
         processed_pairs = set()
         miss_probs = get_attr_values(
@@ -249,11 +249,11 @@ class MissingDataGenerator:
                 continue
 
             pairs = set()
-            
-            # paired columns first
-            if attrs["paired_columns"]:
 
-                pairs.update([col] + attrs["paired_columns"])
+            # paired columns (child+parent) first; set takes care of duplicates
+            if is_paired(self.spec_dict, col):
+
+                pairs.update([col] + attrs["parent_name"])
 
             # linked groups
             for i, linked_group in (self.spec_dict["linked_columns"] or []):
@@ -288,11 +288,11 @@ class MissingDataGenerator:
         the data WITH nans to determine indices to pick up real values from the
         original data passed in to the generator.
         '''
-        
+
         cc = self.spec_dict["constraints"]["custom_constraints"] or {}
 
         make_null_idx = []
-        
+
         for _, constraint in cc.items():
 
             cc_filter = constraint.get("filter", None)
@@ -318,11 +318,11 @@ class MissingDataGenerator:
         '''
         Doc string
         '''
-        
+
         cc = self.spec_dict["constraints"]["custom_constraints"] or {}
 
         not_null_idx = []
-            
+
         for _, constraint in cc.items():
 
             cc_filter = constraint.get("filter", None)

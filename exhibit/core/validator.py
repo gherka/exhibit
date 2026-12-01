@@ -34,18 +34,18 @@ class newValidator:
         self.spec_dict = spec_dict
         self.inline_limit = self.spec_dict["metadata"]["inline_limit"]
         self.fixed_sql_sets = ["mountains", "birds", "patients"]
-        
+
     def run_validator(self):
         '''
         Run all validator methods defined in the class
-        
+
         Each validator methods returns True or False and might
         change the original spec so return either the validated spec
         or None, meaning the validation failed.
         '''
 
         gen = (m for m in dir(self) if "validate" in m)
-        
+
         for method in gen:
             if not getattr(self, method)():
                 return None
@@ -72,12 +72,12 @@ class newValidator:
         if dupes:
             print(fail_msg % {"dupes" : dupes})
             return False
-        
+
         return True
 
     def validate_number_of_rows(self, spec_dict=None):
         '''
-        The number of rows requested by the user can't 
+        The number of rows requested by the user can't
         be fewer than the multiplication of numbers of
         unique values in columns set to NOT have any
         missing.
@@ -85,7 +85,7 @@ class newValidator:
 
         if spec_dict is None:
             spec_dict = self.spec_dict
-        
+
         cross_join = get_attr_values(
             spec_dict, "cross_join_all_unique_values", include_paired=False)
         uniques = get_attr_values(spec_dict, "uniques", include_paired=False)
@@ -102,7 +102,7 @@ class newValidator:
         VALIDATION FAIL: Requested number of rows is below the
         minimum possible combintations({min_combi})
         """)
-        
+
         if spec_dict["metadata"]["number_of_rows"] < min_combi:
             print(fail_msg)
             return False
@@ -127,7 +127,7 @@ class newValidator:
         """)
 
         for linked_col_group in spec_dict["linked_columns"] or []:
-            #linked_columns[0] is the index of linked group; actual columns are [1] 
+            #linked_columns[0] is the index of linked group; actual columns are [1]
             linked_cols = linked_col_group[1]
 
             for attr in LINKED_ATTRS:
@@ -135,9 +135,9 @@ class newValidator:
                 group_flags = set()
 
                 for col in linked_cols:
-                
+
                     group_flags.add(spec_dict["columns"][col][attr].split(".")[0])
-                
+
                 #each linked group should have 1 value for each attribute
                 if len(group_flags) != 1:
                     print(fail_msg % {"err_attr" : attr})
@@ -205,11 +205,12 @@ class newValidator:
                 spec_dict=spec_dict,
                 attr="anonymising_set",
                 col_names=True,
-                types=["categorical"]):
-            # ignore anonymising_sets that have custom functions 
+                types=["categorical"],
+                include_paired=False):
+            # ignore anonymising_sets that have custom functions
             if callable(v):
                 return True
-            
+
             if v.split(".")[0] in self.fixed_sql_sets:
                 col_uniques = spec_dict["columns"][c]["uniques"]
                 anon_uniques = get_number_of_table_rows(v)
@@ -220,9 +221,9 @@ class newValidator:
                     "col" : c
                     })
                     return False
-        
+
         return True
-    
+
     def validate_anonymising_set_width(self, spec_dict=None):
         '''
         To anonymise linked columns with a non-random set, this set
@@ -236,7 +237,7 @@ class newValidator:
         fail_msg = textwrap.dedent("""
         VALIDATION FAIL: %(anon_set)s has fewer columns than linked group %(col)s
         """)
-        
+
         if spec_dict.get("linked_columns", None):
 
             for linked_group in spec_dict["linked_columns"]:
@@ -253,7 +254,7 @@ class newValidator:
                         })
                         return False
         return True
-    
+
     def validate_basic_constraints(self, spec_dict=None):
         '''
         User can enter basic constraints linking two numerical columns
@@ -273,7 +274,7 @@ class newValidator:
         if spec_dict["constraints"]["basic_constraints"]:
 
             for constraint in spec_dict["constraints"]["basic_constraints"]:
-                
+
                 # tokenise without cleaning up - as user has entered them
                 tcon = tokenise_basic_constraint(constraint)
 
@@ -282,7 +283,7 @@ class newValidator:
                 # dependent column name (x) must exist in the dataset
 
                 fail_conds = (
-                    (len(tcon) != 3) | 
+                    (len(tcon) != 3) |
                     ((" " in tcon.x) & ("~" not in tcon.x)) |
                     ((" " in tcon.y) & ("~" not in tcon.y)) |
                     (tcon.x.replace("~", "") in
@@ -351,13 +352,13 @@ class newValidator:
         if len(flat_list) != len(flat_set):
             print(fail_msg)
             return False
-        
+
         return True
 
     def validate_metadata_columns(self, spec_dict=None):
         '''
         All columns defined in the spec must be listed in the appropriate metadata
-        section. When the spec is generated from data, this happens automatically. 
+        section. When the spec is generated from data, this happens automatically.
         However, when creating a spec from scratch, duplicating column names in the spec
         and the metadata can get tedious and is prone to errors. This validator ensures
         that any columns added to the spec, will also be added to the metadata.
