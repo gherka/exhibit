@@ -6,7 +6,6 @@ Main Exhibit class
 
 # Standard library imports
 import sys
-from collections import UserDict
 from pathlib import Path
 
 # External library imports
@@ -40,7 +39,6 @@ from .generate.weights import (
     generate_weights_table,
     target_columns_for_weights_table,
 )
-from .generate.yaml import generate_YAML_string
 
 class Exhibit:
     '''
@@ -208,36 +206,7 @@ class Exhibit:
         if isinstance(self.source, dict): #pragma: no cover
             self.spec_dict = self.source
         else:
-            if not isinstance(self.source, Path): #pragma: no cover
-                self.source = path_checker(self.source)
-
-            if self.source.suffix == ".yml":
-                with open(self.source, encoding="utf-8") as f:
-                    self.spec_dict = yaml.safe_load(f)
-            else: #pragma: no cover
-                raise TypeError("Specification is not in .yml format")
-
-        # for convenience, some YAML heading, like numerical_columns or linked_columns
-        # can be left blank by the user; this is read as NONE by YAML parser, but the
-        # code expects them to be sequences (of column names) - as a bandaid, we catch
-        # these NONE values early and change them into empty sequences.
-        for key, value in self.spec_dict["metadata"].items():
-            if "columns" in key and value is None:
-                self.spec_dict["metadata"][key] = []
-
-        if self.spec_dict.get("linked_columns", None) is None:
-            self.spec_dict["linked_columns"] = []
-
-        if self.spec_dict.get("derived_columns", None) is None:
-            self.spec_dict["derived_columns"] = {}
-
-        for col in self.spec_dict["metadata"]["categorical_columns"]:
-
-            original_values = self.spec_dict["columns"][col]["original_values"]
-
-            parsed_values = parse_original_values(original_values)
-
-            self.spec_dict["columns"][col]["original_values"] = parsed_values
+            self.spec_dict = ExhibitSpec.from_yaml(self.source)
 
         return self
 

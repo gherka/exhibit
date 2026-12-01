@@ -925,6 +925,9 @@ def _create_paired_columns_lookup(spec_dict, base_column):
         if exceeds_inline_limit(spec_dict, base_column):
 
             paired_df = query_exhibit_database(table_name=table_name)
+            # DB table contains weights, probability vectors and a missing data row
+            # so we need to select only what we need for the lookup
+            paired_df = paired_df[[base_column] + pairs].iloc[:-1]
             paired_df.rename(columns=lambda x: x.replace("paired_", ""), inplace=True)
             paired_df.rename(columns=lambda x: x.replace("$", " "), inplace=True)
 

@@ -7,9 +7,11 @@ import copy
 import math
 import re
 import warnings
+import yaml
 from collections import Counter
 from collections.abc import Mapping, MutableMapping
 from enum import StrEnum
+from pathlib import Path
 
 # External imports
 import numpy as np
@@ -33,6 +35,7 @@ from .constraints import find_basic_constraint_columns
 from .formatters import (
     format_original_values,
     format_uuid_frequency_distribution,
+    parse_original_values
 )
 from .generate.weights import generate_weights
 from .generate.yaml import generate_YAML_string
@@ -52,6 +55,7 @@ from .utils import (
     normalise_column_data,
     normalise_tabular_data,
     sort_columns_by_dtype_az,
+    path_checker
 )
 
 def with_key_properties(cls):
@@ -230,10 +234,11 @@ class BaseMapping(MutableMapping):
         access however many internal frames (e.g. Metadata.__getitem__ ->
         super()) sit in between.
         '''
-        warnings.warn(
-            f"{key!r} is not a supported {type(self).__name__} key",
-            UserWarning, skip_file_prefixes=(__file__,)
-        )
+        # warnings.warn(
+        #     f"{key!r} is not a supported {type(self).__name__} key",
+        #     UserWarning, skip_file_prefixes=(__file__,)
+        # )
+        import pdb; pdb.set_trace()
         raise KeyError(key)
 
     def update(self, other={}, /, **kwargs):
@@ -413,6 +418,50 @@ class ExhibitSpec(SectionMapping):
         out = generate_YAML_string(yaml_dict)
 
         return out
+
+    @classmethod
+    def from_yaml(cls, yml_path):
+        '''
+        Alternative constructor where we build a full ExhibitSpec using information
+        from the YAML specification file.
+        '''
+
+        if not isinstance(yml_path, Path):
+            yml_path = path_checker(yml_path)
+
+        if yml_path.suffix == ".yml":
+            with open(yml_path, encoding="utf-8") as f:
+                yml_dict = yaml.safe_load(f)
+        else: #pragma: no cover
+            raise TypeError("Specification is not in .yml format")
+
+        # for convenience, some YAML headings, like numerical_columns or linked_columns
+        # can be left blank by the user; this is read as NONE by YAML parser, but the
+        # code expects them to be sequences (of column names)
+        for key, value in yml_dict["metadata"].items():
+            if "columns" in key and value is None:
+                yml_dict["metadata"][key] = []
+
+        if yml_dict.get("linked_columns", None) is None:
+            yml_dict["linked_columns"] = []
+
+        if yml_dict.get("derived_columns", None) is None:
+            yml_dict["derived_columns"] = {}
+
+        # new ExhibitSpec from this alternative constructor:
+        empty_espec = cls()
+        espec_dict = empty_espec.to_dict()
+        espec_dict.update(yml_dict)
+
+        # parse original values strings that arrive from YAML
+        for col in espec_dict["metadata"]["categorical_columns"]:
+
+            original_values = espec_dict["columns"][col]["original_values"]
+            parsed_values = parse_original_values(original_values)
+            espec_dict["columns"][col]["original_values"] = parsed_values
+
+        # return materialised dict - not ExhibitSpec
+        return espec_dict
 
     @classmethod
     def from_data(cls, data, uuid_cols=(), ew=False, **kwargs):
@@ -1832,9 +1881,6 @@ class ChildCategoricalColumn(BaseColumn):
 
         # make sure we run the init of the parent BaseColumn class
         super().__init__()
-
-        # we don't expose dispersion, but it's always set to zero
-        self.dispersion = 0
 
         # canonical keys that user sees in YAML spec / UI
         self["name"]                         = name

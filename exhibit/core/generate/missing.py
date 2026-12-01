@@ -250,10 +250,9 @@ class MissingDataGenerator:
 
             pairs = set()
 
-            # paired columns (child+parent) first; set takes care of duplicates
-            if is_paired(self.spec_dict, col):
-
-                pairs.update([col] + attrs["parent_name"])
+            # paired columns (parent + children) first
+            if child_cols := attrs.get("paired_columns"):
+                pairs.update([col] + child_cols)
 
             # linked groups
             for i, linked_group in (self.spec_dict["linked_columns"] or []):

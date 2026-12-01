@@ -21,7 +21,6 @@ from pandas.api.types import is_numeric_dtype, is_datetime64_dtype, is_bool_dtyp
 
 # Exhibit imports
 from .constants import ORIGINAL_VALUES_PAIRED
-from .spec import ChildCategoricalColumn
 
 def path_checker(path_string):
     '''
@@ -295,7 +294,7 @@ def exceeds_inline_limit(spec_dict, col):
 
     # this check should only run against non-child categorical columns
     # because their inline_limit follows the parent
-    assert not isinstance(spec_dict[col], ChildCategoricalColumn)
+    assert not is_paired(spec_dict, col)
 
     result = (
         spec_dict["columns"][col]["uniques"] >
