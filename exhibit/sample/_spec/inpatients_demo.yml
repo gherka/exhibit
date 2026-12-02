@@ -29,14 +29,14 @@ metadata:
 # COLUMN DETAILS
 # ==============
 #
-# Dataset columns are categorised into one of the three types: 
+# Dataset columns are categorised into one of the three types:
 # Categorical | Continuous | Date
 #
 # Column type determines what parameters are included in the
 # specification. When making changes to the values, please
 # note their format. Values starting with a number must be
 # enclosed in quotes as per YAML rules.
-# 
+#
 # CATEGORICAL COLUMNS
 # -----------
 # The default anonymising method for categorical columns is
@@ -48,8 +48,8 @@ metadata:
 # The tool comes with a number of sample anonymising sets
 # (see documentation). To use just one column from a set,
 # add a dot separator like so mountains.range
-# 
-# You can also use a subset of regular expression patterns 
+#
+# You can also use a subset of regular expression patterns
 # to generate aliasing values in non-linked columns. For example,
 # if your confidential data had Consultant GMC numbers, you can
 # anonymise them using a regex pattern GMC[0-9]{5}[XY] which
@@ -70,7 +70,7 @@ metadata:
 # UUID column manually, don't forget to add it in the metadata section.
 #
 # The format of a UUID column in the specification is as follows:
-# 
+#
 # record_chi:
 #  type: uuid
 #  frequency_distribution:
@@ -107,7 +107,7 @@ columns:
     paired_columns:
     - hb_name
     uniques: 14
-    original_values: See paired column
+    original_values: See parent column
     cross_join_all_unique_values: false
     miss_probability: 0.0
     anonymising_set: random
@@ -166,7 +166,7 @@ columns:
 # Currently, only continuous data is supported. To use numerical
 # columns with discrete data, covert them to categorical or make
 # sure that the precision parameter is set to integer.
-# 
+#
 # To generate Continuous columns you have two distribution options:
 #
 # - weighted_uniform
@@ -177,16 +177,16 @@ columns:
 # within the dispersion percentage. With dispersion set to zero,
 # you can generate identical values for any given combination of
 # categorical values on the row.
-# 
+#
 # A normal distribution will respect categorical weights by
 # shifting the mean accordingly. If dispersion is greater than
-# zero, the value before scaling is perturbed within the 
+# zero, the value before scaling is perturbed within the
 # dispersion percentage.
-# 
+#
 # You can also control how values are scaled by setting the
 # distribution target parameters. You must include at least one of
 # target_min, target_max, target_sum, target_mean or target_std.
-#  
+#
 # Note that if you include certain constraints, like ensuring values
 # in one column are always greater than values in another column,
 # the final scaling of the column being adjusted will be affected.
@@ -215,10 +215,10 @@ columns:
 #   type: date
 #   cross_join_all_unique_values: true | false
 #   miss_probability: between 0 and 1
-#   from: 'yyyy-mm-dd'
+#   from_date: 'yyyy-mm-dd'
 #   uniques: 4
 #   frequency: QS
-# 
+#
 # Frequency is based on the frequency strings of DateOffsets.
 # See Pandas documentation for more details. Times are not supported.
 # ----------------------------------------------------------
@@ -226,7 +226,7 @@ columns:
 # ----------
 #
 # Geospatial columns are special in that they are not inferred
-# from source data and can only be added manually. The format 
+# from source data and can only be added manually. The format
 # of each column is as follows:
 #
 # clinic_coords:
@@ -238,8 +238,8 @@ columns:
 # h3_table refers to H3 hexagon IDs stored in the exhibit DB. exhibit
 # doesn't come with any geospatial lookups by default, but there
 # is a recipe explaining how to create one. The format of the table
-# is that it has to have a column named "h3" with h3 ids. 
-# 
+# is that it has to have a column named "h3" with h3 ids.
+#
 # For distribution, you can either pick uniform to sample points
 # from all hexagons at random or use column weights in the h3_table,
 # like population counts.
@@ -248,7 +248,7 @@ columns:
     type: date
     cross_join_all_unique_values: true
     miss_probability: 0.0
-    from: '2018-03-31'
+    from_date: '2018-03-31'
     uniques: 4
     frequency: QS
 # ----------------------------------------------------------
@@ -258,7 +258,7 @@ columns:
 # There are two types of constraints you can impose of the data:
 # - basic
 # - custom
-# 
+#
 # Basic constraints take the form of a simple statement of the
 # form [dependent_column] [operator] [expression / independent_column].
 # The tool will try to guess these relationships when creating a
@@ -287,10 +287,10 @@ columns:
 # - "sort_and_make_peak"
 # - "sort_and_make_valley"
 #
-# Adding or banning nulls is useful when a value in one column, 
+# Adding or banning nulls is useful when a value in one column,
 # like Readmissions Within 28 days, necessitates a valid value in
 # another, like Readmissions Within 7 days.
-# 
+#
 # The format for custom constraints is as follows:
 #
 # demo_constraint_name:
@@ -304,7 +304,7 @@ columns:
 #
 # If a column name has spaces, make sure to surround it with
 # the tilde character ~. This rule only applies when columns are used
-# in basic constraints or filters. Targets for custom constraints must 
+# in basic constraints or filters. Targets for custom constraints must
 # use column names as they are. When comparing a date column against a
 # fixed date, make sure it's in an ISO format and is enclosed in
 # single quotation marks like so '2018-12-01'.
@@ -324,7 +324,7 @@ constraints:
 # relationship. User defined linked columns are always put under the
 # zero indexed group.
 #
-# Groups of hierarchically linked columns are listed together under the 
+# Groups of hierarchically linked columns are listed together under the
 # index starting from 1. Their details are saved in the exhibit database.
 #
 # The specification format is as follows:
@@ -334,7 +334,7 @@ constraints:
 # - - 2
 #   - - ...etc.
 # a table to the exhibit databse with the hierarchical relationships.
-# The name of this table must follow the format: id_N  where id is 
+# The name of this table must follow the format: id_N  where id is
 # taken from the metadata section and N is the group number.
 # ----------------------------------------------------------
 linked_columns:
@@ -346,7 +346,7 @@ linked_columns:
 # of the dataset has been generated.
 #
 # The calculation should be in a format that Pandas' eval()
-# method can parse and understand. 
+# method can parse and understand.
 #
 # For example, assuming you have Numerator column A and
 # Denominator column B, you would write Rate: (A / B)
@@ -356,17 +356,17 @@ derived_columns:
 # ----------------------------------------------------------
 # MODELS
 # ===============
-# 
+#
 # You can generate columns in your dataset using custom machine
 # learning models, using the synthetic dataset generated so far
 # as input. Follow the tutorial in the recipes folder to create
 # your model and save it in the models folder. The specification
 # format is as follows:
-# 
+#
 # models:
 #   model_name (without .pickle extension):
 #     hyperparameter_name: hyperparameter_value
-# 
+#
 # You can chain models one after another - they are called in the
 # same order as they appear in the specification. Make sure that
 # the same libraries used in creating the model are available in

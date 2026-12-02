@@ -234,11 +234,10 @@ class BaseMapping(MutableMapping):
         access however many internal frames (e.g. Metadata.__getitem__ ->
         super()) sit in between.
         '''
-        # warnings.warn(
-        #     f"{key!r} is not a supported {type(self).__name__} key",
-        #     UserWarning, skip_file_prefixes=(__file__,)
-        # )
-        import pdb; pdb.set_trace()
+        warnings.warn(
+            f"{key!r} is not a supported {type(self).__name__} key",
+            UserWarning, skip_file_prefixes=(__file__,)
+        )
         raise KeyError(key)
 
     def update(self, other={}, /, **kwargs):
