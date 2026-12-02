@@ -495,7 +495,7 @@ class Exhibit:
 
                 self.write_data()
                 return None
-
+        import pdb; pdb.set_trace()
         raise RuntimeError( #pragma: no cover
             "Generation command not recognized. Please initialise Exhibit "
             "with a valid command.")
