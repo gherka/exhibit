@@ -13,7 +13,7 @@ import textwrap
 
 # Exhibit imports
 from .constraints import tokenise_basic_constraint
-from .utils import get_attr_values
+from .utils import get_attr_values, is_paired
 from .sql import get_number_of_table_rows, get_number_of_table_columns
 
 class newValidator:
@@ -136,6 +136,9 @@ class newValidator:
 
                 for col in linked_cols:
 
+                    if is_paired(spec_dict, col):
+                        continue
+
                     group_flags.add(spec_dict["columns"][col][attr].split(".")[0])
 
                 #each linked group should have 1 value for each attribute
@@ -147,44 +150,24 @@ class newValidator:
 
     def validate_paired_cols(self, spec_dict=None):
         '''
-        All paired columns should share certain attributes
+        Child columns follow parent in all important shared attributes
+        so validation just checks the structure: parent's paired_columns
+        list has all the columns that call it out in their parent_name.
         '''
 
         if spec_dict is None:
             spec_dict = self.spec_dict
 
-        LINKED_ATTRS = ["cross_join_all_unique_values", "anonymising_set"]
-
         fail_msg = textwrap.dedent("""
         VALIDATION FAIL: Paired columns must have matching attributes (%(err_attr)s)
         """)
 
-        for c, v in get_attr_values(
-            spec_dict=spec_dict,
-            attr="paired_columns",
-            col_names=True,
-            types=["categorical"]):
-
-            if v:
-
-                orig_col_name = c
-                paired_col_names = v
-
-                for attr in LINKED_ATTRS:
-
-                    group_flags = set()
-
-                    group_flags.add(spec_dict["columns"][orig_col_name][attr])
-
-                    for pair in paired_col_names:
-
-                        group_flags.add(spec_dict["columns"][pair][attr])
-
-                    if len(group_flags) != 1:
-
-                        print(fail_msg % {"err_attr" : attr})
-                        return False
-
+        for parent, children in get_attr_values(spec_dict, "paired_columns", col_names=True, types=["categorical"]):
+            for child in children or []:
+                c = spec_dict["columns"].get(child)
+                if c is None or c.get("parent_name") != parent:
+                    print(fail_msg % {"err_attr": "parent_name"})
+                    return False
         return True
 
     def validate_anonymising_set_length(self, spec_dict=None):

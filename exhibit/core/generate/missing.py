@@ -12,7 +12,7 @@ import pandas as pd
 # Exhibit
 from ..constants import MISSING_DATA_STR
 from ..constraints import clean_up_constraint_string, get_constraint_mask
-from ..utils import get_attr_values, is_paired
+from ..utils import get_attr_values
 from .continuous import generate_cont_val, scale_continuous_column
 
 # EXPORTABLE METHODS & CLASSES
