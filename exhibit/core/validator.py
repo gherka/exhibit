@@ -12,9 +12,15 @@ from itertools import chain
 import textwrap
 
 # Exhibit imports
+from .constants import ORIGINAL_VALUES_PAIRED
 from .constraints import tokenise_basic_constraint
 from .utils import get_attr_values, is_paired
 from .sql import get_number_of_table_rows, get_number_of_table_columns
+
+class SpecValidationError(RuntimeError):
+    '''
+    Raised when the specification fails validation.
+    '''
 
 class newValidator:
     '''
@@ -150,24 +156,87 @@ class newValidator:
 
     def validate_paired_cols(self, spec_dict=None):
         '''
-        Child columns follow parent in all important shared attributes
-        so validation just checks the structure: parent's paired_columns
-        list has all the columns that call it out in their parent_column.
+        Child columns follow their parent in all shared attributes (anonymising_set,
+        cross_join_all_unique_values, etc.), so we only validate the structure,
+        checking both directions of the relationship:
+
+        - parent -> child: every name in a parent's paired_columns must be an
+          existing child column that names this parent in its parent_column.
+        - child -> parent: every child column must have a parent_column that names
+          an existing, non-child categorical column which lists the child in its
+          paired_columns.
+
+        All problems are collected and reported together.
         '''
 
         if spec_dict is None:
             spec_dict = self.spec_dict
 
-        fail_msg = textwrap.dedent("""
-        VALIDATION FAIL: Paired columns must have matching attributes (%(err_attr)s)
-        """)
+        columns = spec_dict["columns"]
+        errors = []
 
-        for parent, children in get_attr_values(spec_dict, "paired_columns", col_names=True, types=["categorical"]):
+        # parent -> child
+        for parent, children in get_attr_values(
+            spec_dict, "paired_columns", col_names=True, types=["categorical"]):
+
             for child in children or []:
-                c = spec_dict["columns"].get(child)
-                if c is None or c.get("parent_column") != parent:
-                    print(fail_msg % {"err_attr": "parent_column"})
-                    return False
+                if child not in columns:
+                    errors.append(
+                        f"'{parent}' lists '{child}' in paired_columns, "
+                        "but there is no such column.")
+                elif not is_paired(spec_dict, child):
+                    errors.append(
+                        f"'{parent}' lists '{child}' in paired_columns, but "
+                        f"'{child}' is not a child column (its original_values "
+                        f"should be '{ORIGINAL_VALUES_PAIRED}').")
+                elif columns[child].get("parent_column") != parent:
+                    errors.append(
+                        f"'{parent}' lists '{child}' in paired_columns, but "
+                        f"'{child}' names '{columns[child].get('parent_column')}' "
+                        "as its parent_column.")
+
+        # child -> parent
+        for child, attrs in columns.items():
+
+            if attrs.get("type") != "categorical":
+                continue
+
+            looks_like_child = is_paired(spec_dict, child)
+
+            if not looks_like_child and "parent_column" not in attrs:
+                continue
+
+            if not looks_like_child:
+                errors.append(
+                    f"'{child}' has a parent_column but its original_values "
+                    f"is not '{ORIGINAL_VALUES_PAIRED}'.")
+                continue
+
+            parent = attrs.get("parent_column")
+
+            if not isinstance(parent, str) or parent not in columns:
+                errors.append(
+                    f"Child column '{child}' has no valid parent_column "
+                    f"(got {parent!r}); it must name an existing column.")
+            elif columns[parent].get("type") != "categorical":
+                errors.append(
+                    f"The parent_column of '{child}' ('{parent}') must be "
+                    "a categorical column.")
+            elif is_paired(spec_dict, parent):
+                errors.append(
+                    f"The parent_column of '{child}' ('{parent}') is itself "
+                    "a child column; a parent can't also be a child.")
+            elif child not in (columns[parent].get("paired_columns") or []):
+                errors.append(
+                    f"'{child}' names '{parent}' as its parent_column, but "
+                    f"'{parent}' doesn't list '{child}' in paired_columns.")
+
+        if errors:
+            print(textwrap.dedent("""
+            VALIDATION FAIL: Parent / child (paired) columns are inconsistent:
+            """) + "\n".join(f"  - {e}" for e in errors) + "\n")
+            return False
+
         return True
 
     def validate_anonymising_set_length(self, spec_dict=None):

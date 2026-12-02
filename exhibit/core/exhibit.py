@@ -23,7 +23,7 @@ from .utils import (
     package_dir,
     read_with_date_parser,
 )
-from .validator import newValidator
+from .validator import newValidator, SpecValidationError
 
 from .generate.categorical import CategoricalDataGenerator
 from .generate.continuous import generate_continuous_column
@@ -486,16 +486,22 @@ class Exhibit:
 
         if self.command == "fromspec":
             self.read_spec()
-            if self.validate_spec():
-                self.execute_spec()
 
-                # special case for when user wants to edit demo data before saving it
-                if self.output == "dataframe": #pragma: no cover
-                    return self.anon_df
+            if not self.validate_spec():
 
-                self.write_data()
-                return None
-        import pdb; pdb.set_trace()
+                raise SpecValidationError(
+                    "The specification failed validation. See the messages above "
+                    "for details, fix the listed problems and try again.")
+
+            self.execute_spec()
+
+            # special case for when user wants to edit demo data before saving it
+            if self.output == "dataframe": #pragma: no cover
+                return self.anon_df
+
+            self.write_data()
+            return None
+
         raise RuntimeError( #pragma: no cover
             "Generation command not recognized. Please initialise Exhibit "
             "with a valid command.")
