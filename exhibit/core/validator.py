@@ -152,7 +152,7 @@ class newValidator:
         '''
         Child columns follow parent in all important shared attributes
         so validation just checks the structure: parent's paired_columns
-        list has all the columns that call it out in their parent_name.
+        list has all the columns that call it out in their parent_column.
         '''
 
         if spec_dict is None:
@@ -165,8 +165,8 @@ class newValidator:
         for parent, children in get_attr_values(spec_dict, "paired_columns", col_names=True, types=["categorical"]):
             for child in children or []:
                 c = spec_dict["columns"].get(child)
-                if c is None or c.get("parent_name") != parent:
-                    print(fail_msg % {"err_attr": "parent_name"})
+                if c is None or c.get("parent_column") != parent:
+                    print(fail_msg % {"err_attr": "parent_column"})
                     return False
         return True
 

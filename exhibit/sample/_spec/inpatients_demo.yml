@@ -104,13 +104,9 @@ columns:
     anonymising_set: random
   hb_code:
     type: categorical
-    paired_columns:
-    - hb_name
-    uniques: 14
+    parent_column: hb_name
     original_values: See parent column
-    cross_join_all_unique_values: false
     miss_probability: 0.0
-    anonymising_set: random
   hb_name:
     type: categorical
     paired_columns:

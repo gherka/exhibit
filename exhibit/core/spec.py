@@ -543,7 +543,7 @@ class ExhibitSpec(SectionMapping):
                 if info["parent"] is not None:
                     # child: only needs the parent's name (and miss_proba)
                     cat_col = ChildCategoricalColumn(
-                        name=col, parent_name=info["parent"], miss_proba=calculate_miss_proba(df[col]))
+                        name=col, parent_column=info["parent"], miss_proba=calculate_miss_proba(df[col]))
 
                 else:
                     # parent or unpaired: paired_values is a dict or None, so your existing
@@ -1859,7 +1859,7 @@ class ChildCategoricalColumn(BaseColumn):
         Column name used to identify the column in the ColumnRegistry part of the
         ExhibitSpec. Ensure it matches the name used for the child in the parent's
         paired_values to avoid errors.
-    parent_name : str
+    parent_column : str
         Name of the parent CategoricalColumn this column is linked to. The parent
         must be registered in the same ExhibitSpec under this name.
     miss_proba  : float
@@ -1870,20 +1870,20 @@ class ChildCategoricalColumn(BaseColumn):
 
     _ALLOWED_KEYS = (
         "name",
-        "parent_name",
+        "parent_column",
         "original_values",
         "miss_probability",
         "db_column_name"
     )
 
-    def __init__(self, name, parent_name, miss_proba):
+    def __init__(self, name, parent_column, miss_proba):
 
         # make sure we run the init of the parent BaseColumn class
         super().__init__()
 
         # canonical keys that user sees in YAML spec / UI
         self["name"]                         = name
-        self["parent_name"]                  = parent_name
+        self["parent_column"]                  = parent_column
         self["original_values"]              = ORIGINAL_VALUES_PAIRED
         self["miss_probability"]             = miss_proba
 

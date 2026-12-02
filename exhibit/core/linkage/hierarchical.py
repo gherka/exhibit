@@ -371,7 +371,7 @@ def find_pair_linked_columns(df, ignore_cols=None, dict_output=False):
     #   column:
     #       {"paired_values":
     #           { child: [child value per parent category] } | None,
-    #       "parent": parent_name | None
+    #       "parent": parent_column | None
     #       }
     # }
     if dict_output is True:
@@ -385,7 +385,7 @@ def _build_paired_values(df, pairs):
     Convert [[parent, child_1, child_2], ...] groups into a per-column lookup:
 
         {column: {"paired_values": {child: [child value per parent category]} | None,
-                  "parent": parent_name | None}}
+                  "parent": parent_column | None}}
 
     - parent columns:   paired_values is a dict, parent is None
     - child columns:    paired_values is None,   parent is the parent's name
