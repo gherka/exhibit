@@ -45,7 +45,7 @@ from .linkage.hierarchical import (
     find_pair_linked_columns,
 )
 from .linkage.matrix import save_predefined_linked_cols_to_db
-from .sql import create_temp_table
+from .sql import create_temp_table, query_exhibit_database
 from .utils import (
     calculate_df_hash,
     calculate_miss_proba,
@@ -80,6 +80,15 @@ def with_key_properties(cls):
             fset=lambda self, value, k=key: self.__setitem__(k, value),
         ))
     return cls
+
+def _warn_unsupported_keys(label, given, allowed):
+    '''
+    Specs are often edited by hand, so report anything we don't support
+    rather than silently dropping it.
+    '''
+    extras = sorted(set(given) - set(allowed))
+    if extras:
+        warnings.warn(f"{label}: unsupported keys ignored: {extras}", stacklevel=3)
 
 class ColumnType(StrEnum):
     '''
@@ -371,6 +380,10 @@ class ExhibitSpec(SectionMapping):
 
         Each section is converted independently, based on its to_dict() method if available.
 
+        Note that default to_dict() from BaseMapping will yield both _attrs and _DERIVED_KEYS
+        (running their compute function). If any class is overwriting to_dict(), like CategoricalColumn,
+        it needs to explicitly decide how to handle all its keys.
+
         Note: exporting may write to the Exhibit internal database (see
         CategoricalColumn.to_dict), so this is not a pure read.
         '''
@@ -421,46 +434,136 @@ class ExhibitSpec(SectionMapping):
     @classmethod
     def from_yaml(cls, yml_path):
         '''
-        Alternative constructor where we build a full ExhibitSpec using information
-        from the YAML specification file.
+        Alternative constructor where we build a full ExhibitSpec from the
+        YAML specification file.
         '''
 
         if not isinstance(yml_path, Path):
             yml_path = path_checker(yml_path)
 
-        if yml_path.suffix == ".yml":
-            with open(yml_path, encoding="utf-8") as f:
-                yml_dict = yaml.safe_load(f)
-        else: #pragma: no cover
+        if yml_path.suffix != ".yml": #pragma: no cover
             raise TypeError("Specification is not in .yml format")
 
-        # for convenience, some YAML headings, like numerical_columns or linked_columns
-        # can be left blank by the user; this is read as NONE by YAML parser, but the
-        # code expects them to be sequences (of column names)
-        for key, value in yml_dict["metadata"].items():
-            if "columns" in key and value is None:
-                yml_dict["metadata"][key] = []
+        with open(yml_path, encoding="utf-8") as f:
+            return cls.from_dict(yaml.safe_load(f))
 
-        if yml_dict.get("linked_columns", None) is None:
-            yml_dict["linked_columns"] = []
+    @classmethod
+    def from_dict(cls, spec_dict):
+        '''
+        Inverse of to_dict(): build an ExhibitSpec from a materialised dict. Tables,
+        like original_values, can be DataFrames or the csv-like lists of strings
+        found in YAML. Unsupported keys are reported, not silently dropped.
+        '''
 
-        if yml_dict.get("derived_columns", None) is None:
-            yml_dict["derived_columns"] = {}
+        metadata    = spec_dict["metadata"]
+        constraints = spec_dict["constraints"]
 
-        # new ExhibitSpec from this alternative constructor:
-        empty_espec = cls()
-        espec_dict = empty_espec.to_dict()
-        espec_dict.update(yml_dict)
+        # check sections with keys; models, linked_columns, etc. are lists
+        # so don't have the same validation
+        _warn_unsupported_keys("Specification", spec_dict, cls._ALLOWED_KEYS)
+        _warn_unsupported_keys("Metadata", metadata, Metadata._ALLOWED_KEYS)
+        _warn_unsupported_keys("Constraints", constraints, Constraints._ALLOWED_KEYS)
 
-        # parse original values strings that arrive from YAML
-        for col in espec_dict["metadata"]["categorical_columns"]:
+        espec = cls()
 
-            original_values = espec_dict["columns"][col]["original_values"]
-            parsed_values = parse_original_values(original_values)
-            espec_dict["columns"][col]["original_values"] = parsed_values
+        # only non-derived keys are added to espec from each relevant section
+        metadata_keys = set(Metadata._ALLOWED_KEYS) - set(Metadata._DERIVED_KEYS)
+        for key in metadata_keys:
+            espec.metadata[key] = metadata[key]
 
-        # return materialised dict - not ExhibitSpec
-        return espec_dict
+        # numerical cols will exist on metadata in a fully materialised dict
+        numerical_cols = metadata["numerical_columns"]
+
+        # not every column will need all the information, like inline_limit
+        for name, attrs in spec_dict["columns"].items():
+            espec.add_column(cls._column_from_dict(
+                name, attrs, espec.metadata["inline_limit"], numerical_cols))
+
+        # populate constraints section
+        espec.constraints.allow_duplicates   = constraints.get("allow_duplicates", False)
+        espec.constraints.basic_constraints  = constraints.get("basic_constraints") or []
+        espec.constraints.custom_constraints = constraints.get("custom_constraints") or {}
+
+        # populate remaining sections
+        espec["linked_columns"]  = [(n, list(cols)) for n, cols in spec_dict.get("linked_columns") or []]
+        espec["derived_columns"] = spec_dict.get("derived_columns") or {}
+        espec["models"]          = spec_dict.get("models") or {}
+
+        return espec
+
+    @staticmethod
+    def _column_from_dict(name, attrs, inline_limit, numerical_cols):
+        '''
+        Build one column. Constructors accept the spec's own key names, so most keys
+        go in as they are; what's left to do here is:
+            - choose the class
+            - convert formats: YAML tables to DataFrames
+            - inputs without keys: CategoricalColumn's category_names, category_probs,
+              paired_values and numerical_weights all come from the original_values table
+            - keys without arguments: paired_columns is derived from that table, so a
+              different list in the spec can't take effect
+        '''
+
+        # decide on the column class
+        original_values = attrs.get("original_values")
+        marker = original_values if isinstance(original_values, str) else None
+
+        if marker == ORIGINAL_VALUES_PAIRED:
+            column_cls = ChildCategoricalColumn
+        else:
+            column_cls = BaseColumn._class_for_type(attrs["type"])
+
+        _warn_unsupported_keys(
+            f"Column '{name}'", attrs, column_cls._ALLOWED_KEYS + ("type",))
+
+        # generally, we should be able to pass canonical keys from YAML / materialised dict
+        # into column class constructors with equivalence, but there are a few exceptions and
+        # these exceptions, like original_values or paired_columns are _DERIVED_KEYS
+        kwargs = {
+            key: value for key, value in attrs.items()
+            if key in column_cls._ALLOWED_KEYS and key not in column_cls._DERIVED_KEYS
+        }
+        kwargs["name"] = name
+
+        # special processing of kwargs:
+        # frequency_distribution is only relevant for UUIDColumn class
+        if isinstance(kwargs.get("frequency_distribution"), list):
+            kwargs["frequency_distribution"] = parse_original_values(
+                kwargs["frequency_distribution"]).astype({"frequency": int})
+
+        if column_cls is CategoricalColumn:
+            kwargs["inline_limit"] = inline_limit
+
+            # get original_values into a DF shape from DB table / list of strings
+            if marker and marker.startswith(ORIGINAL_VALUES_DB):
+                table_name = marker.split(":", 1)[1].strip()
+                original_values = query_exhibit_database(table_name, distinct=False)
+                original_values = original_values.rename(columns=lambda c: c.replace("$", " "))
+            elif isinstance(original_values, list):
+                original_values = parse_original_values(original_values)
+
+            # non-DF options include regex, etc.
+            if isinstance(original_values, pd.DataFrame):
+                # YAML probabilities are rounded and often hand-edited so they rarely
+                # sum to 1; original_values is rescaled when rebuilt, so normalise here
+                probs = original_values["probability_vector"].astype(float)
+
+                # parse original_values into arguments for CategoricalColumn
+                kwargs.update(
+                    category_names    = original_values.iloc[:, 0].tolist(),
+                    category_probs    = (probs / probs.sum()).tolist(),
+                    paired_values     = {
+                        c[len("paired_"):]: original_values[c].tolist()
+                        for c in original_values.columns[1:] if c.startswith("paired_")},
+
+                    numerical_weights = {
+                        c: original_values[c].astype(float).tolist()
+                        for c in original_values.columns if c in numerical_cols},
+                )
+
+        column = column_cls(**kwargs)
+
+        return column
 
     @classmethod
     def from_data(cls, data, uuid_cols=(), ew=False, **kwargs):
@@ -1056,16 +1159,16 @@ class BaseColumn(BaseMapping, metaclass=_FreezeAfterInit):
     Base class for column specification types (DateColumn, CategoricalColumn, etc.).
 
     Each column is a mapping of canonical keys (the names users see in the YAML
-    spec / UI, listed in _ALLOWED_KEYS) to values. Constructor parameters are
-    deliberately not the same as these keys: they use short names (freq,
-    miss_proba, anon_set, cross_join) while the keys are spelled out
+    spec / UI, listed in _ALLOWED_KEYS) to values. Constructor parameters use short
+    names (freq, miss_proba, anon_set, cross_join) while the keys are spelled out
     (frequency, miss_probability, anonymising_set, cross_join_all_unique_values).
 
-    This means a column cannot be rebuilt by unpacking itself:
+    So that a column can be built straight from the values in a spec (e.g. YAML),
+    every constructor also accepts the spelled-out key as a keyword argument and
+    prefers it to the short name; any other keyword raises a TypeError. Keys that
+    are derived by the ExhibitSpec, like original_values, require special processing.
 
-        DateColumn(**dict(col))   # raises TypeError: unexpected keyword 'frequency'
-
-    Always instantiate columns with explicit keyword arguments.
+    In code, always instantiate columns with explicit keyword arguments.
 
     Subclasses must set a class-level `_type` (a ColumnType member) and a
     non-empty `_ALLOWED_KEYS` that include the column's name; both are checked
@@ -1104,6 +1207,26 @@ class BaseColumn(BaseMapping, metaclass=_FreezeAfterInit):
 
         if "name" not in cls._ALLOWED_KEYS:
             raise TypeError(f"{cls.__name__}._ALLOWED_KEYS must include 'name'")
+
+    @classmethod
+    def _class_for_type(cls, type_value):
+        '''
+        Column class for the "type" in the spec. Where a type has several classes,
+        the first one defined wins: CategoricalColumn comes before its child class.
+        '''
+        for subclass in cls.__subclasses__():
+            if subclass._type.value == type_value:
+                return subclass
+        raise ValueError(f"Unknown column type: {type_value!r}")
+
+    def _check_no_extra_kwargs(self, kwargs):
+        '''
+        Constructors take spelled-out spec keys as **kwargs aliases;
+        whatever is left after those are used up is a mistake.
+        '''
+        if kwargs:
+            raise TypeError(
+                f"{type(self).__name__}() got unexpected keyword arguments: {sorted(kwargs)}")
 
     def __init__(self):
         if type(self) is BaseColumn:
@@ -1170,7 +1293,7 @@ class UUIDColumn(BaseColumn):
         "anonymising_set",
     )
 
-    def __init__(self, name=None, uuid_seed=0, freq_dist=None, miss_proba=0, anon_set="uuid"):
+    def __init__(self, name=None, uuid_seed=0, freq_dist=None, miss_proba=0, anon_set="uuid", **kwargs):
         '''
         Parameters
         ----------
@@ -1198,6 +1321,10 @@ class UUIDColumn(BaseColumn):
         anon_set   : string
             One of "uuid", "range", "pseudo_chi".
         '''
+        freq_dist  = kwargs.pop("frequency_distribution", freq_dist)
+        miss_proba = kwargs.pop("miss_probability", miss_proba)
+        anon_set   = kwargs.pop("anonymising_set", anon_set)
+        self._check_no_extra_kwargs(kwargs)
 
         # make sure we run the init of the parent BaseColumn class
         super().__init__()
@@ -1213,7 +1340,7 @@ class UUIDColumn(BaseColumn):
         else:
             freq_dist = freq_dist.copy()
 
-        # canonical names that user sees in YAML spec / UI
+        # canonical non-derived names that user sees in YAML spec / UI
         # exactly what is exported and how depends on the exporting method
         self["name"]                   = name
         self["uuid_seed"]              = uuid_seed
@@ -1396,17 +1523,20 @@ class CategoricalColumn(BaseColumn):
         "dispersion",
     )
 
-    # original_values is the only key computed on read rather than stored;
-    # inline_limit / numerical_weights feed into it but are exposed as plain
-    # properties below, not mapping keys - see class docstring
     _DERIVED_KEYS = (
         "original_values",
+        "paired_columns"
     )
 
     def __init__(self, name,
         category_names=None, uniques=None, category_probs=None, numerical_weights=None,
         paired_values=None, inline_limit=30, cross_join=False,
-        miss_proba=None, anon_set="random", dispersion=0):
+        miss_proba=None, anon_set="random", dispersion=0, **kwargs):
+
+        cross_join = kwargs.pop("cross_join_all_unique_values", cross_join)
+        miss_proba = kwargs.pop("miss_probability", miss_proba)
+        anon_set   = kwargs.pop("anonymising_set", anon_set)
+        self._check_no_extra_kwargs(kwargs)
 
         # make sure we run the init of the parent BaseColumn class
         super().__init__()
@@ -1539,9 +1669,8 @@ class CategoricalColumn(BaseColumn):
         # we take the hash of the initial write and check that on subsequent access
         self._db_signature = None
 
-        # canonical keys that user sees in YAML spec / UI
+        # canonical non-derived keys that user sees in YAML spec / UI
         self["name"]                         = name
-        self["paired_columns"]               = list(paired_values)
         self["uniques"]                      = 1 if uniques is None else uniques
         self["cross_join_all_unique_values"] = cross_join
         self["miss_probability"]             = 0 if miss_proba is None else miss_proba
@@ -1608,6 +1737,10 @@ class CategoricalColumn(BaseColumn):
         # Dispatch by name for consistency with Metadata and to keep this extensible
         if key == "original_values":
             return self._compute_original_values()
+
+        if key == "paired_columns":
+            return list(self._inputs["paired_values"])
+
         raise NotImplementedError(f"No computation defined for derived key {key!r}")
 
     @staticmethod
@@ -1799,9 +1932,12 @@ class CategoricalColumn(BaseColumn):
 
     def to_dict(self):
         '''
-        Overrite the default export of converting the Column object to a plain dict by adding
-        an option to stash original_values into DB table if it's too large to be rendered in YAML
-        comfortably. This is only relevant if the column is attached to an ExhibitSpec.
+        Default to_dict() will yield both _attrs and _DERIVED keys (running their compute function).
+
+        We want to overrite the default by adding an option to stash original_values into DB table
+        if it's too large to be rendered in YAML comfortably.
+
+        This is only relevant if the column is attached to an ExhibitSpec.
         '''
 
         out = dict(self._attrs)
@@ -1814,6 +1950,10 @@ class CategoricalColumn(BaseColumn):
             out["original_values"] = self._write_original_values_to_db()
         else:
             out["original_values"] = self["original_values"]
+
+        # add remaining _DERIVED keys
+        for key in (set(self._DERIVED_KEYS) - set(out.keys())):
+            out[key] = self[key]
 
         return out
 @with_key_properties
@@ -1849,7 +1989,7 @@ class ChildCategoricalColumn(BaseColumn):
       by a non-paired child value.
     - To support using anon DB columns to alias child column values (HB code is paired to
       HB name, and aliased using mountains.peak column), there is an optional key
-      called db_column_name. Users can add it manuall to YAML / ExhibitSpec, but it won't
+      called db_column_name. Users can add it manually to YAML / ExhibitSpec, but it won't
       appear by default because it's a very niche use case. DB name is still controlled by
       the parent's anon_set.
 
@@ -1876,16 +2016,35 @@ class ChildCategoricalColumn(BaseColumn):
         "db_column_name"
     )
 
-    def __init__(self, name, parent_column, miss_proba):
+    # original_values can be set in a normal way, but that would also make it a constructor
+    # argument in from_dict() which is something we want to avoid
+    _DERIVED_KEYS = (
+        "original_values",
+    )
+
+    def __init__(self, name, parent_column, miss_proba=0, db_column_name=None, **kwargs):
+
+        miss_proba = kwargs.pop("miss_probability", miss_proba)
+        self._check_no_extra_kwargs(kwargs)
 
         # make sure we run the init of the parent BaseColumn class
         super().__init__()
 
-        # canonical keys that user sees in YAML spec / UI
+        # canonical non-derived keys that user sees in YAML spec / UI
         self["name"]                         = name
-        self["parent_column"]                  = parent_column
-        self["original_values"]              = ORIGINAL_VALUES_PAIRED
+        self["parent_column"]                = parent_column
         self["miss_probability"]             = miss_proba
+
+        # optional and niche, so only present when the user supplies it
+        if db_column_name is not None:
+            self["db_column_name"]           = db_column_name
+
+    def _compute_derived(self, key):
+        # Dispatch by name for consistency with Metadata and to keep this extensible
+        if key == "original_values":
+            return ORIGINAL_VALUES_PAIRED
+
+        raise NotImplementedError(f"No computation defined for derived key {key!r}")
 
 @with_key_properties
 class NumericalColumn(BaseColumn):
@@ -1905,7 +2064,7 @@ class NumericalColumn(BaseColumn):
 
     def __init__(self, name=None,
         precision="integer", distribution="weighted_uniform",
-        distribution_parameters=None, miss_proba=0):
+        distribution_parameters=None, miss_proba=0, **kwargs):
         '''
         Parameters
         ----------
@@ -1932,6 +2091,8 @@ class NumericalColumn(BaseColumn):
         achieved by shifting the mean proportionally to the difference of any
         given combination of weights from the equal weights.
         '''
+        miss_proba = kwargs.pop("miss_probability", miss_proba)
+        self._check_no_extra_kwargs(kwargs)
 
         # make sure we run the init of the parent BaseColumn class
         super().__init__()
@@ -1942,7 +2103,7 @@ class NumericalColumn(BaseColumn):
         else:
             dist_params = copy.deepcopy(distribution_parameters)
 
-        # canonical names that user sees in YAML spec / UI
+        # canonical non-derived names that user sees in YAML spec / UI
         # exactly what is exported and how depends on the exporting method
         self["name"]                    = name
         self["precision"]               = precision
@@ -2025,7 +2186,7 @@ class DateColumn(BaseColumn):
 
     def __init__(
             self, name=None, uniques=7, freq="D", from_date="2000-01-01",
-            to_date=None, cross_join=True, miss_proba=0, anon_set="random"):
+            to_date=None, cross_join=True, miss_proba=0, anon_set="random", **kwargs):
         '''
         Parameters
         ----------
@@ -2057,11 +2218,16 @@ class DateColumn(BaseColumn):
             selection of dates in the range between from_date and to_date or from_date and
             from_date + number of uniques.
         '''
+        freq       = kwargs.pop("frequency", freq)
+        cross_join = kwargs.pop("cross_join_all_unique_values", cross_join)
+        miss_proba = kwargs.pop("miss_probability", miss_proba)
+        anon_set   = kwargs.pop("anonymising_set", anon_set)
+        self._check_no_extra_kwargs(kwargs)
 
         # make sure we run the init of the parent BaseColumn class
         super().__init__()
 
-        # canonical names that user sees in YAML spec / UI
+        # canonical non-derived names that user sees in YAML spec / UI
         # exactly what is exported and how depends on the exporting method
         self["name"]                         = name
         self["from_date"]                    = from_date

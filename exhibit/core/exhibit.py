@@ -202,7 +202,8 @@ class Exhibit:
         if isinstance(self.source, dict): #pragma: no cover
             self.spec_dict = self.source
         else:
-            self.spec_dict = ExhibitSpec.from_yaml(self.source)
+            self.spec = ExhibitSpec.from_yaml(self.source)
+            self.spec_dict = self.spec.to_dict()
 
         return self
 
