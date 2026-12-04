@@ -455,8 +455,10 @@ class ExhibitSpec(SectionMapping):
         found in YAML. Unsupported keys are reported, not silently dropped.
         '''
 
+        # OK to raise on empty / missing metadata as generation / spec can't proceed without it
         metadata    = spec_dict["metadata"]
-        constraints = spec_dict["constraints"]
+        # empty constraints section can be read as None from YAML so we need a placeholder
+        constraints = spec_dict.get("constraints") or {}
 
         # check sections with keys; models, linked_columns, etc. are lists
         # so don't have the same validation
@@ -471,8 +473,8 @@ class ExhibitSpec(SectionMapping):
         for key in metadata_keys:
             espec.metadata[key] = metadata[key]
 
-        # numerical cols will exist on metadata in a fully materialised dict
-        numerical_cols = metadata["numerical_columns"]
+        # empty numerical cols read from YAML will be None, so we need a list placeholder
+        numerical_cols = metadata.get("numerical_columns") or []
 
         # not every column will need all the information, like inline_limit
         for name, attrs in spec_dict["columns"].items():
