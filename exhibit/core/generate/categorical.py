@@ -209,15 +209,6 @@ class CategoricalDataGenerator:
         col_attrs = self.spec_dict["columns"][col_name]
         col_type = col_attrs["type"]
 
-        # normal date columns generated using from / to / number of uniques
-        if col_type == "date":
-            return self._generate_timeseries(col_name, complete=False)
-
-        # capture categorical-only information
-        paired_cols = col_attrs.get("paired_columns", None)
-        orig_vals = col_attrs.get("original_values", None)
-        target_uniques = col_attrs.get("uniques", None)
-
         # typically, only categorical columns will have an anonymising set, but time
         # columns can use it for SQL to pull conditional values from external table
         # ignoring the standard date genderation parameters, like from / to.
@@ -231,6 +222,15 @@ class CategoricalDataGenerator:
         # note that for dates, all other parameters, like from / to will be ignored
         if anon_set is not None and anon_set.strip().upper()[:6] == "SELECT":
             return self._generate_using_external_table(col_name, anon_set)
+
+        # normal date columns generated using from / to / number of uniques
+        if col_type == "date":
+            return self._generate_timeseries(col_name, complete=False)
+
+        # capture categorical-only information
+        paired_cols = col_attrs.get("paired_columns", None)
+        orig_vals = col_attrs.get("original_values", None)
+        target_uniques = col_attrs.get("uniques", None)
 
         # generate values based on a regular expression specified in the anonymising_set
         if (

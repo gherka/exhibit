@@ -44,19 +44,19 @@ class categoricalTests(unittest.TestCase):
         we're checking the main "features", such as the data type, length
         and name of the returned series.
         '''
-       
+
         test_dict = {
             "columns": {
                 "test_Time": {
                     "type": "date",
                     "cross_join_all_unique_values" : False,
-                    "from": "2018-03-31",
+                    "from_date": "2018-03-31",
                     "uniques": 4,
                     "frequency": "D"
                 }
             }
         }
-    
+
         test_num_rows = 100
         test_col_name = "test_Time"
 
@@ -70,7 +70,7 @@ class categoricalTests(unittest.TestCase):
         setattr(generatorMock, "rng", np.random.default_rng(seed=0))
 
         result = generatorMock._generate_anon_series(test_col_name)
-        
+
         self.assertTrue(is_datetime64_any_dtype(result))
         self.assertEqual(len(result), test_num_rows)
         self.assertEqual(result.name, test_col_name)
@@ -79,7 +79,7 @@ class categoricalTests(unittest.TestCase):
         '''
         Any anonymising set that is not in the anonDB should raise a SQL error
         '''
-       
+
         test_dict = {
             "columns": {
                 "age": {
@@ -88,14 +88,14 @@ class categoricalTests(unittest.TestCase):
             }
         }
 
-        self.assertRaises(InvalidRequestError, temp_exhibit, test_spec_dict=test_dict)       
+        self.assertRaises(InvalidRequestError, temp_exhibit, test_spec_dict=test_dict)
 
     def test_random_column_with_missing_pairs_sql(self):
         '''
         An edge case where a paired column isn't in sql alongside
         the base column; generation set is random shuffle.
         '''
-       
+
         test_dict = {
             "metadata": {
                 "inline_limit" : 5,
@@ -127,7 +127,7 @@ class categoricalTests(unittest.TestCase):
         setattr(generatorMock, "rng", np.random.default_rng(seed=0))
 
         with tempfile.TemporaryDirectory() as td:
-            
+
             db_name = "test.db"
             db_path = abspath(join(td, db_name))
 
@@ -149,7 +149,7 @@ class categoricalTests(unittest.TestCase):
                     "test_C2": ["A"]  * test_num_rows
                     }
             )
-            
+
             assert_frame_equal(
                 left=expected,
                 right=result,
@@ -159,14 +159,14 @@ class categoricalTests(unittest.TestCase):
         '''
         Users can provide a custom SQL as anonymising set which can reference
         columns in the spec as well as any table in the Exhibit DB.
-        
+
         The SQL statement that goes into anonymising_set field MUST have EXACTLY
         one aliased column in the select statement - this aliased column should map
         to the column being generated.
         '''
 
         set_sql = "SELECT dates.date FROM dates"
-       
+
         test_dict = {
             "_rng" : np.random.default_rng(seed=0),
             "metadata": {
@@ -190,13 +190,13 @@ class categoricalTests(unittest.TestCase):
         '''
         Users can provide a custom SQL as anonymising set which can reference
         columns in the spec as well as any table in the Exhibit DB.
-        
+
         You can reference tables that are external to the spec in the anonymising_set
         SQL, but they MUST be in the Exhibit db.
         '''
 
         set_sql = "SELECT dates.date as linked_date FROM missing_table"
-       
+
         test_dict = {
             "_rng" : np.random.default_rng(seed=0),
             "metadata": {
@@ -233,7 +233,7 @@ class categoricalTests(unittest.TestCase):
         })
 
         db_util.insert_table(linked_data, "temp_linked")
-       
+
         test_dict = {
             "_rng" : np.random.default_rng(seed=0),
             "metadata": {
@@ -285,7 +285,7 @@ class categoricalTests(unittest.TestCase):
         '''
 
         m_dates = pd.date_range(start="2022-01-01", periods=3, freq="D")
-        f_dates = pd.date_range(start="2023-01-01", periods=3, freq="D") 
+        f_dates = pd.date_range(start="2023-01-01", periods=3, freq="D")
         dates = m_dates.union(f_dates)
 
         linked_data = pd.DataFrame(data={
@@ -294,7 +294,7 @@ class categoricalTests(unittest.TestCase):
         })
 
         db_util.insert_table(linked_data, "temp_linked")
-       
+
         test_dict = {
             "_rng" : np.random.default_rng(seed=0),
             "metadata": {
@@ -335,7 +335,7 @@ class categoricalTests(unittest.TestCase):
         '''
         Users can provide a custom SQL as anonymising set which can reference
         columns in the spec as well as any table in the Exhibit DB.
-        
+
         Dates is a special built-in table in exhibit DB with a long list of dates
         used in cross-join SQL queries.
         '''
@@ -346,7 +346,7 @@ class categoricalTests(unittest.TestCase):
         WHERE temp_main.source_date < dates.date
         AND dates.date < '2023-03-01'
         '''
-       
+
         test_dict = {
             "_rng" : np.random.default_rng(seed=0),
             "metadata": {
@@ -357,8 +357,8 @@ class categoricalTests(unittest.TestCase):
             "columns": {
                 "source_date": {
                     "type": "date",
-                    "from": "2023-01-01",
-                    "to"  : "2023-02-01",
+                    "from_date": "2023-01-01",
+                    "to_date"  : "2023-02-01",
                     "uniques" : 5,
                     "frequency" : "D",
                     "cross_join_all_unique_values" : False,
@@ -381,7 +381,7 @@ class categoricalTests(unittest.TestCase):
         '''
         Users can provide a custom SQL as anonymising set which can reference
         columns in the spec as well as any table in the Exhibit DB.
-        
+
         Dates is a special built-in table in exhibit DB with a long list of dates
         used in cross-join SQL queries.
         '''
@@ -390,7 +390,7 @@ class categoricalTests(unittest.TestCase):
         SELECT temp_main.age, case when temp_main.age > 18 then 'yes' else 'no' end as smoker
         FROM temp_main
         '''
-       
+
         test_dict = {
             "_rng" : np.random.default_rng(seed=0),
             "metadata": {
@@ -432,7 +432,7 @@ class categoricalTests(unittest.TestCase):
         '''
         Users can provide a custom SQL as anonymising set which can reference
         columns in the spec as well as any table in the Exhibit DB.
-        
+
         Dates is a special built-in table in exhibit DB with a long list of dates
         used in cross-join SQL queries.
         '''
@@ -442,7 +442,7 @@ class categoricalTests(unittest.TestCase):
         FROM temp_main, temp_original_values
         WHERE temp_original_values.age_at_death > temp_main.age_at_birth
         '''
-       
+
         test_dict = {
             "_rng" : np.random.default_rng(seed=0),
             "metadata": {
@@ -506,7 +506,7 @@ class categoricalTests(unittest.TestCase):
         })
 
         db_util.insert_table(linked_data, "temp_linked")
-       
+
         test_dict = {
             "_rng" : np.random.default_rng(seed=1),
             "metadata": {
@@ -548,7 +548,7 @@ class categoricalTests(unittest.TestCase):
 
         # main check to see if probabilities are taken into account
         gen_probs = (
-            result.query("gender == 'F'")["condition"].value_counts() / 
+            result.query("gender == 'F'")["condition"].value_counts() /
             result.query("gender == 'F'")["condition"].value_counts().sum()
         ).round(1).values.tolist()
 
@@ -577,8 +577,8 @@ class categoricalTests(unittest.TestCase):
             "columns": {
                 "source_date": {
                     "type": "date",
-                    "from": "2023-01-01",
-                    "to"  : "2023-02-01",
+                    "from_date": "2023-01-01",
+                    "to_date"  : "2023-02-01",
                     "uniques" : 60,
                     "frequency" : "D",
                     "cross_join_all_unique_values" : False,
@@ -593,7 +593,7 @@ class categoricalTests(unittest.TestCase):
     def test_generate_column_with_custom_function_in_anonymised_set(self):
         '''
         This option is only valid for when Exhibit is used as a script. For
-        specification-based generation, use custom ML models. Note that 
+        specification-based generation, use custom ML models. Note that
         while numerical weights are respected, probability vectors are not.
         '''
 
@@ -650,7 +650,7 @@ class categoricalTests(unittest.TestCase):
     def test_generate_column_with_custom_date_function_in_anonymised_set(self):
         '''
         This option is only valid for when Exhibit is used as a script. For
-        specification-based generation, use custom ML models. Note that 
+        specification-based generation, use custom ML models. Note that
         while numerical weights are respected, probability vectors are not.
         '''
 
@@ -685,16 +685,16 @@ class categoricalTests(unittest.TestCase):
             "columns": {
                 "date": {
                     "type": "date",
-                    "from": "2023-01-01",
-                    "to"  : "2024-01-01",
+                    "from_date": "2023-01-01",
+                    "to_date"  : "2024-01-01",
                     "uniques" : 50,
                     "frequency" : "D",
                     "cross_join_all_unique_values" : False,
                 },
                 "future_date": {
                     "type": "date",
-                    "from": "2023-01-01",
-                    "to"  : "2024-01-01",
+                    "from_date": "2023-01-01",
+                    "to_date"  : "2024-01-01",
                     "uniques" : 50,
                     "frequency" : "D",
                     "cross_join_all_unique_values" : False,
