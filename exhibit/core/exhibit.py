@@ -425,17 +425,24 @@ class Exhibit:
                     anon_df[name] = generate_derived_column(anon_df, calc)
 
         #9) CHECK IF DUPLICATES ARE OK
-        # only consider categorical columns (+uuid) for potential duplicates
+        # only consider categorical, date and uuid columns for potential duplicates;
+        # numerical, derived and geospatial (lat / long) columns are left out
         if not self.spec_dict["constraints"]["allow_duplicates"]:
 
-            num_cols = self.spec_dict["metadata"]["numerical_columns"]
-            dup_cols = [x for x in anon_df.columns if x not in num_cols]
+            metadata = self.spec_dict["metadata"]
+            dup_candidates = set()
+            for key in ("categorical_columns", "date_columns", "uuid_columns"):
+                dup_candidates.update(metadata.get(key) or [])
 
-            duplicated_idx = anon_df.duplicated(subset=dup_cols)
-            number_dropped = sum(duplicated_idx)
-            if number_dropped > 0:
-                print(f"WARNING: Deleted {number_dropped} duplicates.")
-                anon_df = anon_df.loc[~duplicated_idx, :].reset_index(drop=True)
+            dup_cols = [x for x in anon_df.columns if x in dup_candidates]
+
+            # nothing to compare if there are no such columns
+            if dup_cols:
+                duplicated_idx = anon_df.duplicated(subset=dup_cols)
+                number_dropped = sum(duplicated_idx)
+                if number_dropped > 0:
+                    print(f"WARNING: Deleted {number_dropped} duplicates.")
+                    anon_df = anon_df.loc[~duplicated_idx, :].reset_index(drop=True)
 
         #10) APPLY ML MODELS; EXPERIMENTAL; NOT TESTED BY CI TO AVOID ADDING ML
         # DEPENDENCIES TO THE BUILD
