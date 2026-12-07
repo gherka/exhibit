@@ -9,7 +9,7 @@ import unittest
 import yaml
 
 # Exhibit imports
-from exhibit.core.spec import Spec
+from exhibit.core.spec import ExhibitSpec
 from exhibit.sample.sample import prescribing_data as ref_df
 from exhibit.db import db_util
 
@@ -34,7 +34,7 @@ class yamlTests(unittest.TestCase):
         '''
         Clean up local exhibit.db from temp tables
         '''
-        
+
         db_util.drop_tables(cls._temp_tables)
 
     def test_generate_spec_returns_valid_yaml(self):
@@ -42,15 +42,16 @@ class yamlTests(unittest.TestCase):
         Doc string
         '''
 
-        test_spec_dict = Spec(ref_df, 140).generate()
-        output = tm.generate_YAML_string(test_spec_dict)
+        espec       = ExhibitSpec.from_data(ref_df)
+        espec_dict  = espec.to_dict()
+        yaml_output = espec.to_yaml()
 
-        table_id = test_spec_dict["metadata"]["id"]
+        table_id = espec_dict["metadata"]["id"]
 
         #save ID to tidy up temp columns created as part of testing
         self._temp_tables.append(table_id)
 
-        self.assertIsInstance(yaml.safe_load(output), dict)
+        self.assertIsInstance(yaml.safe_load(yaml_output), dict)
 
 if __name__ == "__main__" and __package__ is None:
     #overwrite __package__ builtin as per PEP 366

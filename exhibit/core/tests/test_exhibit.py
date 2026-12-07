@@ -13,7 +13,7 @@ import pandas as pd
 # Exhibit imports
 from exhibit.core.utils import package_dir, get_attr_values
 from exhibit.core.tests.test_reference import temp_exhibit
-from exhibit.core.spec import Spec, UUIDColumn, DateColumn
+from exhibit.core.spec import ExhibitSpec, UUIDColumn, DateColumn
 from exhibit.db import db_util
 
 # Module under test
@@ -56,15 +56,15 @@ class exhibitTests(unittest.TestCase):
 
         xA = tm.Exhibit(**args)
         xA.read_data()
-        
+
         assert isinstance(xA.df, pd.DataFrame)
 
     def test_output_spec_creates_file_with_o_argument(self):
         '''
-        Testing code that itself has context managers (with) 
+        Testing code that itself has context managers (with)
         is not very straightforward.
 
-        Here we're testing two things: 
+        Here we're testing two things:
             - That the program knows to use the value
               of the output argument to open a file
             - That once opened, it writes a test string.
@@ -88,7 +88,7 @@ class exhibitTests(unittest.TestCase):
         }
 
         with patch("exhibit.core.exhibit.open", new=mock_open()) as mo:
-           
+
             xA = tm.Exhibit(**args)
             xA.write_spec("hello")
 
@@ -108,15 +108,15 @@ class exhibitTests(unittest.TestCase):
             "output"  : None,
             "verbose" : True,
         }
-        
+
         with patch("exhibit.core.exhibit.open", new=mock_open()) as mo:
-                
+
             xA = tm.Exhibit(**args)
             xA.write_spec("hello")
 
             mo.assert_called_with("source_dataset_SPEC.yml", "w", encoding="utf-8")
             mo.return_value.__enter__.return_value.write.assert_called_with("hello")
-    
+
     def test_output_spec_respectes_equal_weights_argument(self):
         '''
         Doc string
@@ -135,13 +135,13 @@ class exhibitTests(unittest.TestCase):
         xA.read_data()
         xA.generate_spec()
 
-        expected = "10-19        | 0.100              | 0.100 | 0.100 | 0.100 |"
-        result = xA.spec_dict["columns"]["age"]["original_values"][2]
+        expected = ['10-19', 0.1, 0.1, 0.1, 0.1]
+        result = xA.spec_dict["columns"]["age"]["original_values"].iloc[1].to_list()
 
         # save the spec ID to delete temp tables after tests finish
         self._temp_tables.append(xA.spec_dict["metadata"]["id"])
-                
-        self.assertEqual(expected, result)
+
+        self.assertListEqual(expected, result)
 
     def test_spec_generation_with_predefined_linked_columns(self):
         '''
@@ -167,7 +167,7 @@ class exhibitTests(unittest.TestCase):
 
         # save the spec ID to delete temp tables after tests finish
         self._temp_tables.append(xA.spec_dict["metadata"]["id"])
-                
+
         self.assertListEqual(xA.spec_dict["linked_columns"][0][1], user_linked_cols)
 
     def test_overlapping_hierarchical_and_predefined_linked_columns(self):
@@ -197,7 +197,7 @@ class exhibitTests(unittest.TestCase):
 
         # save the spec ID to delete temp tables after tests finish
         self._temp_tables.append(xA.spec_dict["metadata"]["id"])
-                
+
         self.assertEqual(len(xA.spec_dict["linked_columns"]), 1)
         self.assertListEqual(xA.spec_dict["linked_columns"][0][1], user_linked_cols)
 
@@ -257,7 +257,7 @@ class exhibitTests(unittest.TestCase):
 
         # make sure no uuid column is saved with an incorrect type
         self.assertFalse(any(not_expected))
-    
+
         # uuid columns are correctly placed in metadata section
         self.assertCountEqual(uuid_columns, metadata_uuid_columns)
 
@@ -290,7 +290,7 @@ class exhibitTests(unittest.TestCase):
         self._temp_tables.append(temp_spec["metadata"]["id"])
 
         result = temp_df.groupby(["sex", "smoker"]).size().reset_index(name="count")
-        
+
         self.assertGreater(
             result.query("sex == 'Male' & smoker == 'smoker'")["count"].values[0],
             result.query("sex == 'Female' & smoker == 'smoker'")["count"].values[0]
@@ -302,25 +302,25 @@ class exhibitTests(unittest.TestCase):
         to generate data based on a common identifier between two tables - for example,
         a patient's CHI can be used to link demographic information in one table and
         hosptial episode data in another. In order for this to happen,
-        CategoricalDataGenerator must have access to the generated UUID column. 
+        CategoricalDataGenerator must have access to the generated UUID column.
         '''
 
-        spec = Spec()
-        spec_dict = spec.generate()
+        spec = ExhibitSpec()
+        spec_dict = spec.to_dict()
 
         spec_dict["metadata"]["id"] = "test"
         spec_dict["metadata"]["number_of_rows"] = 10
         spec_dict["metadata"]["uuid_columns"] = ["id"]
         spec_dict["metadata"]["date_columns"] = ["date_of_birth", "date_of_death"]
 
-        spec_dict["columns"]["id"] = UUIDColumn(uuid_seed=0)
+        spec_dict["columns"]["id"] = UUIDColumn(name="id", uuid_seed=0)
 
         spec_dict["columns"]["date_of_birth"] = DateColumn(
-            col_name="date_of_birth", from_date="2000-01-01", to_date="2023-01-01",
+            name="date_of_birth", from_date="2000-01-01", to_date="2023-01-01",
             uniques=5, cross_join=False)
-        
+
         spec_dict["columns"]["date_of_death"] = DateColumn(
-            col_name="date_of_death", from_date="2000-01-01", to_date="2023-01-01",
+            name="date_of_death", from_date="2000-01-01", to_date="2023-01-01",
             uniques=5, cross_join=False,
             anonymising_set='''
             SELECT temp_test.id, dates.date as date_of_death

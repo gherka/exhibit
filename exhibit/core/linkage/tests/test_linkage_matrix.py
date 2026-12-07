@@ -35,7 +35,7 @@ class exhibitTests(unittest.TestCase):
         '''
         cls._temp_tables = []
         cls._temp_exhibit = cls.save_temp_table(temp_exhibit)
-        
+
     @classmethod
     def tearDownClass(cls):
         '''
@@ -83,7 +83,7 @@ class exhibitTests(unittest.TestCase):
         # each of the 10 unique age values appears for each of the 14 unique hb_names
         self.assertEqual(matrix.shape, (140, 2))
 
-    
+
     def test_user_defined_linked_columns_with_missing_data_are_in_db(self):
         '''
         Make sure the order is correct for analysing (lookup + matrix) DFs
@@ -101,7 +101,7 @@ class exhibitTests(unittest.TestCase):
         table_id = "test"
         self._temp_tables.append(table_id)
         tm.save_predefined_linked_cols_to_db(test_df, table_id)
-    
+
         test_lookup = query_exhibit_database(f"temp_{table_id}_lookup")
         test_matrix = query_exhibit_database(f"temp_{table_id}_matrix")
 
@@ -110,7 +110,7 @@ class exhibitTests(unittest.TestCase):
         self.assertEqual(max(test_lookup["num_label"]), 6)
         # the only linked value of Missind data in Column A is "spamspam" in Column B
         assert_array_equal(test_matrix.query("A == 2")["B"].values, np.array([5]))
-        
+
     def test_process_row(self):
         '''
         The function is called as part of the main data generation process, but
@@ -149,7 +149,7 @@ class exhibitTests(unittest.TestCase):
     def test_user_defined_linked_columns_are_generated(self):
         '''
         User defined linked columns have a reserved zero indexed group
-        in the linked_columns section of the spec. If any columns are 
+        in the linked_columns section of the spec. If any columns are
         present, they should be generated using the dedicated pathway.
         '''
 
@@ -167,14 +167,14 @@ class exhibitTests(unittest.TestCase):
 
         Western General Hospital is linked with NHS Lothian and doesn't have any 0-9 age
         groups. By adding dispersion to loc_name we're allowing loc_name to be freely
-        associated with hb_names other than the original, but age should still be 
+        associated with hb_names other than the original, but age should still be
         constrained to the loc_name.
         '''
 
         user_linked_cols = ["hb_name", "loc_name", "age"]
 
         test_spec_dict = {
-            "metadata" : {"seed" : 0}, 
+            "metadata" : {"seed" : 0},
             "columns" : {
                 "hb_name" : { "dispersion" : 0 },
                 "loc_name" : { "dispersion" : 0.9 },
@@ -196,7 +196,7 @@ class exhibitTests(unittest.TestCase):
     def test_user_defined_linked_columns_are_generated_from_db(self):
         '''
         User defined linked columns have a reserved zero indexed group
-        in the linked_columns section of the spec. If any columns are 
+        in the linked_columns section of the spec. If any columns are
         present, they should be generated using the dedicated pathway.
         '''
 
@@ -299,7 +299,7 @@ class exhibitTests(unittest.TestCase):
         # now let's edit the spec with user defined linked columns
         # removing "spam"
         edited_vals = temp_spec["columns"]["A"]["original_values"].copy()
-        del edited_vals[-2]
+        edited_vals = edited_vals.drop(edited_vals.index[-2])
         temp_spec["columns"]["A"]["original_values"] = edited_vals
 
         # let's try to generate a new df with updated original values

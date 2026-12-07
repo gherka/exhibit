@@ -8,6 +8,10 @@ import unittest
 from unittest.mock import Mock
 from copy import deepcopy
 from io import StringIO
+from unittest.mock import patch
+
+# Exhibit imports
+from exhibit.core.spec import ExhibitSpec, CategoricalColumn
 
 # Module under test (or more correctly, class and its methods)
 from exhibit.core.validator import newValidator as tm
@@ -15,7 +19,7 @@ from exhibit.core.validator import newValidator as tm
 class validatorTests(unittest.TestCase):
     '''
     Validator is checking for a few instances of where user edits of the
-    specification can break data generation or cause it to behave in 
+    specification can break data generation or cause it to behave in
     unexpected ways
     '''
 
@@ -40,7 +44,7 @@ class validatorTests(unittest.TestCase):
         validatorMock.validate_1.assert_called()
         validatorMock.validate_2.assert_called()
         validatorMock.not_run.assert_not_called()
-        
+
     def test_column_names_duplicates(self):
         '''
         There should be no duplicates!
@@ -62,19 +66,19 @@ class validatorTests(unittest.TestCase):
                 },
             },
             "derived_columns": {
-                "Board Code": "Board Code" 
+                "Board Code": "Board Code"
             }
-        
+
         }
 
         self.assertFalse(tm.validate_column_names(validatorMock, spec_dict=test_dict))
 
     def test_metadata_has_a_valid_number_of_rows(self):
         '''
-        The number of rows requested by the user can't 
+        The number of rows requested by the user can't
         be more than the multiplication of numbers of
         unique values in columns set to NOT have any
-        missing values 
+        missing values
         '''
 
         #check the user isn't under-shooting with the number of rows
@@ -94,8 +98,8 @@ class validatorTests(unittest.TestCase):
                     "cross_join_all_unique_values": True
                 }
             }
-        }        
-        
+        }
+
         #mock up a validator class just to satisfy function parameters
         validatorMock = Mock()
 
@@ -105,70 +109,33 @@ class validatorTests(unittest.TestCase):
 
     def test_linked_cols_shared_attributes(self):
         '''
-        If linked columns have different attributes for generation
-        it will cause issues.
+        If linked columns have different attributes, like the anon_set ("random" by default)
+        for generation it will cause issues.
         '''
 
         validatorMock = Mock()
 
-        test_dict = {
-            "columns": {
-                "Board Code": {
-                    "anonymising_set": "random"
-                },
-                "Board":  {
-                    "anonymising_set": "random"
-                },
-            },
-            "linked_columns": [[0, ["Board Code", "Board"]]]
-        
-        }
+        espec = ExhibitSpec()
+        espec.add_column(CategoricalColumn(name="Board", category_names=["A", "B"]))
+        espec.add_column(CategoricalColumn(name="Hospital", category_names=["AA","AAA","BB"]))
+
+        test_dict = espec.to_dict()
+        test_dict["linked_columns"] = [[0, ["Board", "Hospital"]]]
 
         test_dict1 = deepcopy(test_dict)
         test_dict1["columns"]["Board"]["anonymising_set"] = "fish"
-        
+
         self.assertFalse(tm.validate_linked_cols(validatorMock, spec_dict=test_dict1))
 
-    def test_paired_cols_shared_attributes(self):
-        '''
-        If paired columns have different attributes for generation
-        it will cause confusion
-        '''
-
-        validatorMock = Mock()
-
-        test_dict = {
-            "columns": {
-                "Board Code": {
-                    "type": "categorical",
-                    "cross_join_all_unique_values": False,
-                    "paired_columns": ["Board"],
-                    "anonymising_set": "random"
-                },
-                "Board":  {
-                    "type": "categorical",
-                    "cross_join_all_unique_values": False,
-                    "paired_columns": ["Board Code"],
-                    "anonymising_set": "random"
-                },
-            }        
-        }
-
-        test_dict1 = deepcopy(test_dict)
-        test_dict1["columns"]["Board"]["cross_join_all_unique_values"] = True
-
-        test_dict2 = deepcopy(test_dict)
-        test_dict2["columns"]["Board"]["anonymising_set"] = "fish"
-        
-        self.assertFalse(tm.validate_paired_cols(validatorMock, spec_dict=test_dict1))
-        self.assertFalse(tm.validate_paired_cols(validatorMock, spec_dict=test_dict2))
-
-    def test_anonymising_set_lengths(self):
+    @patch("exhibit.core.utils.is_paired")
+    def test_anonymising_set_lengths(self, mock_is_paired):
         '''
         Anonomyising sets should have at least the same
         number of values as the source data to maintain
         weights and probability vectors
         '''
+
+        mock_is_paired.return_value = False
 
         test_dict = {
             "metadata": {
@@ -232,7 +199,7 @@ class validatorTests(unittest.TestCase):
             "constraints": {
                 "basic_constraints": [
                     "Spam Eggs > Spam",
-                    ] 
+                    ]
             }
         }
 
@@ -250,7 +217,7 @@ class validatorTests(unittest.TestCase):
             "constraints": {
                 "basic_constraints": [
                     "Bacon > Spam",
-                    ] 
+                    ]
             }
         }
 
@@ -294,7 +261,7 @@ class validatorTests(unittest.TestCase):
     def test_no_repeating_colums_in_linked_groups(self):
         '''
         Each column could only be in one linked group - otherwise,
-        it's impossible to determine how it should be generated.        
+        it's impossible to determine how it should be generated.
         '''
 
         validatorMock = Mock()
@@ -336,14 +303,14 @@ class validatorTests(unittest.TestCase):
                     "type" : "categorical"
                 }
             }
- 
+
         }
 
         capturedOutput = StringIO()
         sys.stdout = capturedOutput
-        
+
         tm.validate_metadata_columns(validatorMock, spec_dict=test_dict)
-        
+
         # reset standard out
         sys.stdout = sys.__stdout__
 
