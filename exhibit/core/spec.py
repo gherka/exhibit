@@ -364,11 +364,11 @@ class ExhibitSpec(SectionMapping):
         '''
         Insert a column under the name provided in its constructor.
 
-        Delegates the setting / validation logic to ColumnRegistry which is what
-        `columns` is. In particular, ColumnRegistry._add (not this method) is
-        what raises ValueError if the column has no name set, and
-        ColumnRegistry.__setitem__ is what raises ValueError if a column is
-        later assigned under a key that doesn't match its own "name". See
+        Every column type requires a name in its constructor, so there is no
+        such thing as an unnamed column to register. Delegates the setting /
+        validation logic to ColumnRegistry which is what `columns` is: it
+        rejects non-column values (TypeError), and raises ValueError if a
+        column is assigned under a key that doesn't match its own "name". See
         ColumnRegistry._add for the exact contract.
         '''
         self.columns._add(column)
@@ -985,9 +985,12 @@ class ColumnRegistry(SectionMapping):
 
     Columns are assigned / accessed by bracket notation only:
 
-        espec.columns["dob"] = DateColumn()   # register
-        espec.columns["dob"]                  # read
-        del espec.columns["dob"]              # remove
+        espec.columns["dob"] = DateColumn(name="dob")   # register
+        espec.columns["dob"]                            # read
+        del espec.columns["dob"]                        # remove
+
+    The preferred way to register a column is ExhibitSpec.add_column(), which uses
+    the column's own name so the key can't be mismatched.
 
     Dot access (espec.columns.dob) is deliberately unsupported: column names are
     free-form strings, often containing spaces or clashing with the mapping's own
@@ -997,13 +1000,13 @@ class ColumnRegistry(SectionMapping):
 
     Name handling
     -------------
-        espec.columns["foo"] = DateColumn()           # works: column takes the name "foo"
         espec.columns["foo"] = DateColumn(name="foo") # works
         espec.columns["foo"] = DateColumn(name="bar") # raises ValueError
         espec.columns.foo    = DateColumn(name="foo") # raises AttributeError
         espec.add_column(DateColumn(name="bar"))      # works: registered as "bar"
 
-    CategoricalColumn requires a name, so it can't be created without one.
+    All column types require a name in their constructor, so a column can't exist
+    without one, and a column's name can't change after construction.
 
     Whole-registry assignment
     -------------------------
@@ -1021,8 +1024,7 @@ class ColumnRegistry(SectionMapping):
       check doesn't apply. `_ALLOWED_KEYS` stays empty, which is also why
       @with_key_properties is not applied.
     - Registering a column under an existing name replaces it.
-    - Registering a column with no name sets its name to the key (mutating the
-      column). A column with a different name raises ValueError.
+    - A column whose name differs from the key it's registered under raises ValueError.
     '''
 
     _clear_before_update = True
@@ -1043,12 +1045,10 @@ class ColumnRegistry(SectionMapping):
         if not isinstance(key, str):
             raise TypeError(f"Column names must be str, got {type(key).__name__}")
 
-        existing_name = value["name"]
-        if existing_name is None:
-            value["name"] = key
-        elif existing_name != key:
+        # names are required and immutable, so the key must simply agree with them
+        if value["name"] != key:
             raise ValueError(
-                f"Column name {existing_name!r} does not match the key {key!r}"
+                f"Column name {value['name']!r} does not match the key {key!r}"
             )
 
         # after all the checks, it's safe to attach the core spec to column and check
@@ -1128,9 +1128,7 @@ class ColumnRegistry(SectionMapping):
         Raises
         ------
         TypeError
-            If `column` is not a BaseColumn instance.
-        ValueError
-            If `column["name"]` is None.
+            If `column` is not a BaseColumn instance, or its name is not a str.
 
         An existing column with the same name is replaced. Unlike
         `espec.columns[key] = column`, there is no key to mismatch, since the
@@ -1138,12 +1136,6 @@ class ColumnRegistry(SectionMapping):
         '''
         if not isinstance(column, BaseColumn):
             raise TypeError(f"Expected BaseColumn, got {type(column).__name__}")
-
-        if column["name"] is None:
-            raise ValueError(
-                "Column has no name; pass name=... to the column, "
-                "or assign it explicitly: espec['columns'][name] = column"
-            )
 
         self[column["name"]] = column
 
@@ -1245,19 +1237,11 @@ class BaseColumn(BaseMapping, metaclass=_FreezeAfterInit):
         # exported list of attributes so this way we make sure all column subclasses have it
         self._attrs["type"] = self._type.value
 
-    # a simple check to disallow renaming of the attached column to guard against subtle bugs
-    # like when the same instance of a column is added multiple times to the spec under
-    # different names.
+    # All _ALLOWED_KEYS, including "name", can only be set in the constructor. That also
+    # rules out renaming an attached column (columns are only attached after construction),
+    # which guards against subtle bugs like the same instance being added to the spec
+    # under different names.
     def __setitem__(self, key, value):
-        if (
-            key == "name"
-            and self._espec is not None
-            and value != self._attrs.get("name")
-        ):
-            raise ValueError(
-                "Cannot rename an attached column; remove existing column and re-add it"
-            )
-
         if self._frozen and key in self._ALLOWED_KEYS:
             raise AttributeError(
                 f"{key!r} is read-only after construction; "
@@ -1295,12 +1279,12 @@ class UUIDColumn(BaseColumn):
         "anonymising_set",
     )
 
-    def __init__(self, name=None, uuid_seed=0, freq_dist=None, miss_proba=0, anon_set="uuid", **kwargs):
+    def __init__(self, name, uuid_seed=0, freq_dist=None, miss_proba=0, anon_set="uuid", **kwargs):
         '''
         Parameters
         ----------
         name      : str
-            Column name.
+            Required. Column name.
         uuid_seed : int
             Random seed for the UUID column. Can be separate from the random seed for
             the specification as a whole. Useful when generating multiple tables with
@@ -2064,14 +2048,14 @@ class NumericalColumn(BaseColumn):
         "miss_probability",
     )
 
-    def __init__(self, name=None,
+    def __init__(self, name,
         precision="integer", distribution="weighted_uniform",
         distribution_parameters=None, miss_proba=0, **kwargs):
         '''
         Parameters
         ----------
         name      : str
-            Column name.
+            Required. Column name.
         precision               : str
             One of "integer" or "float". Determines the numerical type of the generated
             column. For integers, the data type is cast to Pandas' own Int64 to allow
@@ -2187,13 +2171,13 @@ class DateColumn(BaseColumn):
     )
 
     def __init__(
-            self, name=None, uniques=7, freq="D", from_date="2000-01-01",
+            self, name, uniques=7, freq="D", from_date="2000-01-01",
             to_date=None, cross_join=True, miss_proba=0, anon_set="random", **kwargs):
         '''
         Parameters
         ----------
         name      : str
-            Column name.
+            Required. Column name.
         uniques    : int
             Number of date values to use in the generation. Note that the overall
             length of the column is determined by the number_of_rows value in the
