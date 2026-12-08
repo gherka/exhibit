@@ -160,6 +160,14 @@ class BaseMapping(MutableMapping):
         # both dot and bracket access go via self._attrs
         self._attrs = {}
 
+    # Mapping.__eq__ compares dict(self.items()) with plain ==, which raises for the
+    # DataFrames held by derived keys like original_values. Defining __eq__ also makes
+    # the class unhashable, same as Mapping, which is right for mutable objects.
+    def __eq__(self, other):
+        if not isinstance(other, Mapping):
+            return NotImplemented
+        return self._values_equal(self, other)
+
     def __getitem__(self, key):
         if key in self._DERIVED_KEYS:
             return self._compute_derived(key)
@@ -248,6 +256,61 @@ class BaseMapping(MutableMapping):
             UserWarning, skip_file_prefixes=(__file__,)
         )
         raise KeyError(key)
+
+    def _values_equal(self, a, b):
+        '''
+        Equality for spec values that may hold DataFrames: the plain == used by
+        Mapping.__eq__ raises "truth value is ambiguous" as soon as it meets one
+        (original_values, frequency_distribution), and would also be wrong for NaN.
+
+        Recurses through mappings and lists / tuples and compares:
+        - mappings: same keys, equal values (order ignored, like dict); any Mapping
+        matches any other, so a column equals its own dict(column) / to_dict()
+        - DataFrames and Series: same shape, labels and values, NaN == NaN
+        - numpy arrays: same shape and values, NaN == NaN
+        - lists and tuples: same type, same length, equal items (so [1] != (1,), as in Python)
+        - everything else: the usual ==
+
+        Comparison is exact: no tolerance is applied to floats.
+        '''
+
+        if a is b:
+            return True
+
+        if isinstance(a, Mapping) and isinstance(b, Mapping):
+            return (
+                set(a) == set(b)
+                and all(self._values_equal(a[key], b[key]) for key in a)
+            )
+
+        if isinstance(a, pd.DataFrame) and isinstance(b, pd.DataFrame):
+            return a.equals(b)
+
+        if isinstance(a, pd.Series) and isinstance(b, pd.Series):
+            return a.equals(b)
+
+        if isinstance(a, np.ndarray) and isinstance(b, np.ndarray):
+            return np.array_equal(a, b)
+
+        if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+            return (
+                type(a) is type(b)
+                and len(a) == len(b)
+                and all(self._values_equal(x, y) for x, y in zip(a, b))
+            )
+
+        # NaN is the one scalar that isn't equal to itself
+        if isinstance(a, (float, np.floating)) and isinstance(b, (float, np.floating)):
+            if math.isnan(a) and math.isnan(b):
+                return True
+
+        # DataFrame vs not-DataFrame etc. end up here and are simply not equal
+        # (DataFrame == scalar would give a DataFrame, never a bool)
+        array_like = (pd.DataFrame, pd.Series, np.ndarray)
+        if isinstance(a, array_like) or isinstance(b, array_like):
+            return False
+
+        return bool(a == b)
 
     def update(self, other={}, /, **kwargs):
         if not isinstance(other, Mapping):
@@ -1865,6 +1928,8 @@ class CategoricalColumn(BaseColumn):
             return ORIGINAL_VALUES_REGEX
         if inputs["is_sql"]:
             return ORIGINAL_VALUES_SQL
+        if inputs["is_db"]:
+            return ORIGINAL_VALUES_DB
         if inputs["is_function"]:
             return ORIGINAL_VALUES_FUNCTION
 
