@@ -277,7 +277,7 @@ def find_hierarchically_linked_columns(df, spec, user_linked_cols=None):
 
     # user defined linked columns take precedence over hierarchical
     if user_linked_cols is not None:
-        cols = cols.difference(user_linked_cols)
+        cols = cols.difference(set(user_linked_cols))
 
     # since set is unordered, the linked tree can change from one run to another
     cols = list(sorted(cols))

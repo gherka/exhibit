@@ -650,7 +650,7 @@ class ExhibitSpec(SectionMapping):
 
         # optional CLI parameters
         inline_limit     = kwargs.get("inline_limit", 30)
-        user_linked_cols = kwargs.get("user_linked_cols", set())
+        user_linked_cols = kwargs.get("user_linked_cols", list())
         db_prob_cols     = kwargs.get("save_probabilities", set())
         id               = kwargs.get("id", generate_table_id())
 
@@ -1611,9 +1611,6 @@ class CategoricalColumn(BaseColumn):
         if not (is_random or is_regex or is_sql or is_db or is_function):
             raise ValueError(f"Unrecognised anon_set {anon_set!r}")
 
-        if uniques is not None and uniques < 1:
-            raise ValueError(f"uniques must be at least 1, got {uniques}")
-
         # normalise once: plain lists / dicts of lists, so arrays and Series are safe
         # to test and len(), and we never hold the caller's objects
         category_names    = [] if category_names is None else list(category_names)
@@ -1970,6 +1967,7 @@ class CategoricalColumn(BaseColumn):
         # These, however, can come from **kwargs when the caller has more information
 
         inferred_params = {
+            "name"           : series.name,
             "category_names" : _category_names,
             "uniques"        : int(series.dropna().nunique()),
             "category_probs" : _probs,
