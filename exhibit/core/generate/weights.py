@@ -130,6 +130,14 @@ def generate_weights(df, cat_col, num_col, ew=False):
     # since weights are used at a per-row basis, we need to take an average of the
     # numerical column per each categorical value to avoid over- and under-sized effects
     # of duplicate rows. All NAs in numerical columns are treated as zeroes.
+
+    # make sure we have MISSING_DATA_STR placeholder as a category
+
+    if (
+      isinstance(df[cat_col].dtype, pd.CategoricalDtype) and
+      MISSING_DATA_STR not in df[cat_col].cat.categories):
+        df[cat_col] = df[cat_col].cat.add_categories([MISSING_DATA_STR])
+
     weights = (
         df
         .fillna({cat_col: MISSING_DATA_STR})

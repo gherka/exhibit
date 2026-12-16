@@ -4,3 +4,15 @@ requires = [
     "wheel"
 ]
 build-backend = "setuptools.build_meta"
+
+[tool.ty.rules]
+all = "ignore"
+unresolved-reference = "warn"
+
+[tool.ruff.lint]
+# SIM117 is combining with statements; unit tests use with self.subTest() which is cleaner on two lines
+# I001 is unsorted imports; import ordering is managed manually
+ignore = ["I001", "SIM117"]
+
+[tool.ruff.format]
+line-ending = "lf"

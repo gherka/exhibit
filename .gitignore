@@ -1,5 +1,7 @@
 old
 __pycache__
+.venv
+.gram
 .vscode
 exhibit.egg-info
 *.pickle

@@ -465,6 +465,8 @@ class ExhibitSpec(SectionMapping):
     def to_yaml(self):
         '''
         Prepare ExhibitSpec for exporting as YAML string.
+
+        Note that exporting ExhibitSpec to YAML is lossy as floats are rounded to 3 decimals.
         '''
 
         # start with a dictionary and apply formatting / changes that are specific to YAML format
@@ -611,12 +613,15 @@ class ExhibitSpec(SectionMapping):
             if isinstance(original_values, pd.DataFrame):
                 # YAML probabilities are rounded and often hand-edited so they rarely
                 # sum to 1; original_values is rescaled when rebuilt, so normalise here
-                probs = original_values["probability_vector"].astype(float)
+                category_probs = None
+                if "probability_vector" in original_values.columns:
+                  probs = original_values["probability_vector"].astype(float)
+                  category_probs = (probs / probs.sum()).tolist()
 
                 # parse original_values into arguments for CategoricalColumn
                 kwargs.update(
                     category_names    = original_values.iloc[:, 0].tolist(),
-                    category_probs    = (probs / probs.sum()).tolist(),
+                    category_probs    = category_probs,
                     paired_values     = {
                         c[len("paired_"):]: original_values[c].tolist()
                         for c in original_values.columns[1:] if c.startswith("paired_")},
@@ -1430,6 +1435,9 @@ class UUIDColumn(BaseColumn):
         # helper method to ensure we're working with pd.Series
         series = normalise_column_data(data)
 
+        # make sure we're working with a strings
+        series = series.astype(str)
+
         inferred_params = {
             "freq_dist"  : cls.calculate_frequency_distribution(series),
             "miss_proba" : calculate_miss_proba(series),
@@ -1611,6 +1619,9 @@ class CategoricalColumn(BaseColumn):
         if not (is_random or is_regex or is_sql or is_db or is_function):
             raise ValueError(f"Unrecognised anon_set {anon_set!r}")
 
+        if is_regex and len(anon_set.replace(self.REGEX_PREFIX, "")) == 0:
+          raise ValueError(f"Regex anon_set {anon_set!r} can't have empty pattern")
+
         # normalise once: plain lists / dicts of lists, so arrays and Series are safe
         # to test and len(), and we never hold the caller's objects
         category_names    = [] if category_names is None else list(category_names)
@@ -1625,10 +1636,6 @@ class CategoricalColumn(BaseColumn):
             "numerical_weights" : numerical_weights,
             "paired_values"     : paired_values,
         }
-
-        # categories are only relevant for "random" anon set mode
-        if not is_random and (category_names or any(category_params.values())):
-            raise ValueError(f"category arguments require anon_set='random', got {anon_set!r}")
 
         # unlike category_probs/numerical_weights/paired_values, category_names has
         # no sensible default in random mode - there's nothing to draw values from
@@ -1659,6 +1666,25 @@ class CategoricalColumn(BaseColumn):
             if category_probs and not math.isclose(sum(category_probs), 1.0, abs_tol=1e-6):
                 raise ValueError(f"category_probs must sum to 1, got {sum(category_probs)}")
 
+            # resolve / reconcile miss_proba with the supplied MISSING probability in category_probs;
+            # miss_proba from constructor wins, so a mismatch is only worth a warning
+            if category_probs and category_names[-1] == MISSING_DATA_STR:
+                if miss_proba is None:
+                    miss_proba = category_probs[-1]
+                elif not math.isclose(miss_proba, category_probs[-1], abs_tol=1e-6):
+                    warnings.warn(
+                        f"Supplied miss_proba ({miss_proba}) differs from the probability "
+                        f"in category_probs ({category_probs[-1]}); miss_proba wins.",
+                        UserWarning, skip_file_prefixes=(__file__,)
+                    )
+
+            # uniques can't be zero unless miss proba is 1
+            # all-null columns should be created using derived columns section
+            if miss_proba != 1 and uniques is not None and uniques == 0:
+              raise ValueError(
+                "Number of uniques can only be zero if missing probability is set to 1."
+              )
+
             if uniques is not None and uniques > real_category_count:
                 raise ValueError(
                     f"Supplied uniques ({uniques}) exceeds "
@@ -1687,25 +1713,13 @@ class CategoricalColumn(BaseColumn):
                             f"has {category_count}; all lists must be the same length"
                         )
 
-            # resolve / reconcile miss_proba with the supplied MISSING probability in category_probs;
-            # miss_proba from constructor wins, so a mismatch is only worth a warning
-            if category_probs and category_names[-1] == MISSING_DATA_STR:
-                if miss_proba is None:
-                    miss_proba = category_probs[-1]
-                elif not math.isclose(miss_proba, category_probs[-1], abs_tol=1e-6):
-                    warnings.warn(
-                        f"Supplied miss_proba ({miss_proba}) differs from the probability "
-                        f"in category_probs ({category_probs[-1]}); miss_proba wins.",
-                        UserWarning, skip_file_prefixes=(__file__,)
-                    )
-
         # raw inputs: the single source of truth original_values (and the
         # inline_limit / numerical_weights properties below) are derived
         # from. Kept outside _attrs so they're never part of dict(col) / the
         # YAML directly - only their derived result, original_values, is.
         self._inputs = dict(
             is_random=is_random, is_regex=is_regex, is_sql=is_sql,
-            is_db=is_db, is_function=is_function,
+            is_db=is_db, is_function=is_function, anon_set=anon_set,
             category_names=category_names, category_probs=category_probs,
             numerical_weights=numerical_weights, paired_values=paired_values,
             inline_limit=inline_limit,
@@ -1787,7 +1801,7 @@ class CategoricalColumn(BaseColumn):
         if key == "paired_columns":
             return list(self._inputs["paired_values"])
 
-        raise NotImplementedError(f"No computation defined for derived key {key!r}")
+        raise NotImplementedError(f"No computation defined for derived key {key!r}") #pragma: no cover
 
     @staticmethod
     def _build_list_of_probability_vectors(series, ew=False):
@@ -1926,11 +1940,12 @@ class CategoricalColumn(BaseColumn):
         if inputs["is_sql"]:
             return ORIGINAL_VALUES_SQL
         if inputs["is_db"]:
-            return ORIGINAL_VALUES_DB
+            table_name = self._inputs["anon_set"].split(".", 1)[0].strip()
+            return f"{ORIGINAL_VALUES_DB}: {table_name}"
         if inputs["is_function"]:
             return ORIGINAL_VALUES_FUNCTION
 
-        raise ValueError(
+        raise ValueError( #pragma: no cover
             f"anon_set {self['anonymising_set']!r} is not recognized. "
             "Can't compute original_values")
 
@@ -1944,12 +1959,14 @@ class CategoricalColumn(BaseColumn):
         # helper method to ensure we're working with a clean pd.Series
         series = normalise_column_data(data)
 
+        # make sure we're working with a strings
+        series = series.astype(str)
+
         # category names must follow a fixed sorting order so that we can align them with
         # probabilities with MISSING_DATA_STR in last position (\U.. being the highest unicode)
         _category_names = sorted(
             series
                 .fillna(MISSING_DATA_STR)
-                .astype(str)
                 .unique(),
             key=lambda x: "\U0010ffff" if x == MISSING_DATA_STR else x
         )
@@ -2093,7 +2110,7 @@ class ChildCategoricalColumn(BaseColumn):
         if key == "original_values":
             return ORIGINAL_VALUES_PAIRED
 
-        raise NotImplementedError(f"No computation defined for derived key {key!r}")
+        raise NotImplementedError(f"No computation defined for derived key {key!r}") #pragma: no cover
 
 @with_key_properties
 class NumericalColumn(BaseColumn):
@@ -2145,6 +2162,20 @@ class NumericalColumn(BaseColumn):
 
         # make sure we run the init of the parent BaseColumn class
         super().__init__()
+
+        SUPPORTED_PRECISION = ("integer", "float")
+        SUPPORTED_DISTRINBUTIONS = ("normal", "weighted_uniform")
+
+        # validate parameters
+        if precision not in SUPPORTED_PRECISION:
+          raise ValueError(
+            f"Supplied precision value ({precision}) must be one of {SUPPORTED_PRECISION!r}"
+          )
+
+        if distribution not in SUPPORTED_DISTRINBUTIONS:
+          raise ValueError(
+            f"Supplied distribution value ({distribution}) must be one of {SUPPORTED_DISTRINBUTIONS!r}"
+          )
 
         # always take a copy so that spec owns the data
         if distribution_parameters is None:
@@ -2279,13 +2310,34 @@ class DateColumn(BaseColumn):
         # canonical non-derived names that user sees in YAML spec / UI
         # exactly what is exported and how depends on the exporting method
         self["name"]                         = name
-        self["from_date"]                    = from_date
-        self["to_date"]                      = to_date
+        self["from_date"]                    = self._validate_date(from_date)
+        self["to_date"]                      = self._validate_date(to_date)
         self["uniques"]                      = uniques
         self["frequency"]                    = freq
         self["cross_join_all_unique_values"] = cross_join
         self["miss_probability"]             = miss_proba
         self["anonymising_set"]              = anon_set
+
+    @staticmethod
+    def _validate_date(date):
+      '''
+      Make sure constructor argument is parse-able as a date.
+      Return original string.
+      '''
+
+      # None is OK because DateColumn can be created with either one of from_date
+      # or to_date meaning the other can stay as None
+      if date is None:
+        return None
+
+      try:
+         pd.to_datetime(date, format="%Y-%m-%d")
+      except (ValueError, TypeError) as exc:
+          raise ValueError(
+              f"Can't parse supplied value {date!r} as date. Make sure you use YYYY-MM-DD format"
+          ) from exc
+
+      return date
 
     @classmethod
     def from_data(cls, data, **kwargs):
@@ -2298,6 +2350,14 @@ class DateColumn(BaseColumn):
 
         # make sure supplied data is appropriate for the column type
         if not is_datetime64_dtype(series):
+
+            # numeric series will be happily parsed by pd.to_datetime to nanoseconds since 1970
+            if is_numeric_dtype(series):
+                raise TypeError(
+                    f"DateColumn.from_data expects a datetime-like series; "
+                    f"got numeric dtype {series.dtype}"
+                )
+
             try:
                 series = pd.to_datetime(series)
             except (ValueError, TypeError) as exc:
