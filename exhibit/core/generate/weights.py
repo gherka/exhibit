@@ -54,8 +54,11 @@ def generate_weights_table(spec_dict, target_cols):
         if is_paired(spec_dict, cat_col):
             continue
 
-        val_count = spec_dict["columns"][cat_col]["uniques"]
-        equal_weight = 1 / val_count
+        col_attrs = spec_dict["columns"][cat_col]
+        val_count = col_attrs["uniques"]
+        # an all-null column can't tell one row apart from another
+        is_empty = not val_count or col_attrs.get("miss_probability") == 1
+        equal_weight = 1 if is_empty else 1 / val_count
         full_anon_flag = False
 
         #if column is put into exhibit DB, weights are always uniform
@@ -79,7 +82,10 @@ def generate_weights_table(spec_dict, target_cols):
             ws = ws_df[num_col].astype(float)
             # because we might've taken the FULL anon_set (150 or more),
             # we need to make sure the weights are correct!
-            if not full_anon_flag:
+            if is_empty:
+                # a weight of 1 means an all-null column leaves numbers unaffected
+                ws[:] = 1.0
+            elif not full_anon_flag:
                 ws /= ws.sum()
             ws_vals = ws_df[cat_col]
 
@@ -130,6 +136,11 @@ def generate_weights(df, cat_col, num_col, ew=False):
     # since weights are used at a per-row basis, we need to take an average of the
     # numerical column per each categorical value to avoid over- and under-sized effects
     # of duplicate rows. All NAs in numerical columns are treated as zeroes.
+
+    # True/False can't be sorted alongside (or, if nullable, hold) the
+    # MISSING_DATA_STR placeholder
+    if pd.api.types.infer_dtype(df[cat_col]) == "boolean":
+        df = df.assign(**{cat_col: df[cat_col].astype("str")})
 
     # make sure we have MISSING_DATA_STR placeholder as a category
 
@@ -256,10 +267,25 @@ def _generate_weights_dataframe_from_sql(cat_col, spec_dict, num_cols):
         #will have to depend on column's position in linked group
         if not sql_column:
 
+            col_pos = None
+
             for linked_group in linked_groups:
                 for i, col in enumerate(linked_group[1]):
                     if col == cat_col:
                         col_pos = i
+
+            if col_pos is None:
+                paired_cols = spec_dict["columns"][cat_col].get("paired_columns")
+                if not paired_cols:
+                    raise ValueError(
+                        f"anonymising_set '{anon_set}' for {cat_col} names no column, "
+                        f"which only works for linked or paired columns. Use "
+                        f"'{anon_set}.<column>' instead.")
+                # same rule as _generate_from_sql: match by name if the table has
+                # the whole pair, otherwise the parent takes the first column
+                columns = list(query_exhibit_database(table_name).columns)
+                by_name = {cat_col, *paired_cols}.issubset(columns)
+                col_pos = columns.index(cat_col) if by_name else 0
 
             ws_df = pd.DataFrame(
                 data=(

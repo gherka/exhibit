@@ -30,6 +30,10 @@ def generate_uuid_column(
             columns=[x.strip() for x in frequency_distribution[0].split("|")],
         )
 
+    # all-null column: there are no frequencies to reproduce
+    if freq_df.empty:
+        return pd.Series([None] * num_rows, name=col_name, dtype=object)
+
     # ensure the probabilities sum up to 1
     prob_vector = freq_df["probability_vector"].astype(float).values
     prob_vector = prob_vector / prob_vector.sum()
@@ -40,6 +44,7 @@ def generate_uuid_column(
     rng = random.Random(seed)
     uuids = []
     range_max = 0
+    pseudo_chis = []
 
     # we need to know the total number of pseudo-chis ahead of generation time
     # to ensure consistency with random seed and to avoid duplicates so that the first
@@ -49,7 +54,7 @@ def generate_uuid_column(
         pseudo_chi_total = 0
         for row in freq_df.itertuples():
             _num_rows = int(np.ceil(
-            num_rows * float(row.probability_vector) / int(row.frequency)))
+                num_rows * float(row.probability_vector) / int(row.frequency)))
             pseudo_chi_total = pseudo_chi_total + _num_rows
             pseudo_chis = _generate_pseudo_chis(n=pseudo_chi_total, seed=seed)
 
@@ -139,4 +144,4 @@ def _generate_pseudo_chis(n, seed=0):
 
         result.add(pseudo_chi)
 
-    return sorted(list(result))
+    return sorted(result)

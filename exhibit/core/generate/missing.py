@@ -88,7 +88,9 @@ class MissingDataGenerator:
                 self.nan_data[col_name] = (
                         self.nan_data[col_name].map(
                             lambda x: pd.NA if x == MISSING_DATA_STR else x))
-                continue
+                # the linkage's own share of nulls stands, unless all were asked for
+                if self.spec_dict["columns"][col_name]["miss_probability"] != 1:
+                    continue
 
             miss_pct = self.spec_dict["columns"][col_name]["miss_probability"]
             rands = rng.random(size=self.nan_data.shape[0]) # pylint: disable=no-member
@@ -292,7 +294,7 @@ class MissingDataGenerator:
 
         make_null_idx = []
 
-        for _, constraint in cc.items():
+        for constraint in cc.values():
 
             cc_filter = constraint.get("filter", None)
             cc_targets = constraint.get("targets", {})
@@ -322,7 +324,7 @@ class MissingDataGenerator:
 
         not_null_idx = []
 
-        for _, constraint in cc.items():
+        for constraint in cc.values():
 
             cc_filter = constraint.get("filter", None)
             cc_targets = constraint.get("targets", {})
@@ -342,3 +344,14 @@ class MissingDataGenerator:
                         )
 
         return not_null_idx
+
+def generate_placeholder_df_with_missing_data(col_name, paired_cols, size):
+    '''
+    Placeholders for a column (and its pairs) without any real values;
+    MissingDataGenerator turns them into nulls later on.
+    '''
+
+    return pd.DataFrame(
+        MISSING_DATA_STR,
+        index=range(size),
+        columns=[col_name] + list(paired_cols or []))

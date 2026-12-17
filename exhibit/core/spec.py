@@ -1865,7 +1865,13 @@ class CategoricalColumn(BaseColumn):
 
         # keep relative weights between real categories, rescale so real + missing == 1
         real_total = sum(probs)
-        probs = [p / real_total * (1 - miss_probability) for p in probs]
+        # A spec exported at 100% missing stores 0 for every real category, so real_total
+        # is 0 when it's re-loaded. If the user has only lowered miss_probability, split
+        # the remainder (1 - miss_probability) evenly between the real categories. At
+        # exactly 1 this yields zeros and avoids dividing by zero.
+        probs = (
+            [p / real_total * (1 - miss_probability) for p in probs] if real_total
+            else [(1 - miss_probability) / len(probs) for _ in probs])
         if has_missing:
             probs.append(miss_probability)
 
@@ -2367,13 +2373,24 @@ class DateColumn(BaseColumn):
                 ) from exc
 
         # parse supplied data to extract required parameters
-        inferred_params = {
-            "from_date"   : series.min().date().isoformat(),
-            "to_date"     : series.max().date().isoformat(),
-            "uniques"     : int(series.nunique()),
-            "freq"        : guess_date_frequency(series),
-            "miss_proba"  : calculate_miss_proba(series),
-        }
+        if series.isna().all():
+            # no dates to infer a range or frequency from
+            inferred_params = {
+                "from_date"   : None,
+                "to_date"     : None,
+                "uniques"     : 0,
+                "cross_join"  : False,
+                "miss_proba"  : 1.0,
+            }
+
+        else:
+            inferred_params = {
+                "from_date"   : series.min().date().isoformat(),
+                "to_date"     : series.max().date().isoformat(),
+                "uniques"     : int(series.nunique()),
+                "freq"        : guess_date_frequency(series),
+                "miss_proba"  : calculate_miss_proba(series),
+            }
 
         # if caller provides named params, they win over inferred
         final_params = {**inferred_params, **kwargs}

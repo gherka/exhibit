@@ -199,7 +199,7 @@ def guess_date_frequency(timeseries):
         return None
 
     aliases = {
-        range(0, 2)     : "D",
+        range(0, 2)     : "D", #noqa:PIE808
         range(28, 32)   : "MS",
         range(90, 93)   : "QS",
         range(364, 369) : "YS",
@@ -210,8 +210,7 @@ def guess_date_frequency(timeseries):
     for period_range, period_alias in aliases.items():
         if first_period in period_range:
             # decide whether it's period start or end (M/Q/YE)
-            if period_alias in ["MS", "QS"]:
-                if not (timeseries.dt.day == 1).all():
+            if period_alias in ["MS", "QS"] and not (timeseries.dt.day == 1).all():
                     return period_alias[0] + "E"
             return period_alias
 
@@ -344,7 +343,8 @@ def count_core_rows(spec_dict):
     target_cols = complete_cols - paired_cols
 
     complete_uniques = [
-        v["uniques"] for c, v in spec_dict["columns"].items()
+        # an all-null column has no uniques, but mustn't zero complete_count
+        v["uniques"] or 1 for c, v in spec_dict["columns"].items()
         if c in target_cols
         ]
 
@@ -392,9 +392,7 @@ def is_paired(spec_dict, col_name):
 
     orig_vals = spec_dict["columns"][col_name]["original_values"]
 
-    if isinstance(orig_vals, str) and orig_vals == ORIGINAL_VALUES_PAIRED:
-        return True
-    return False
+    return isinstance(orig_vals, str) and orig_vals == ORIGINAL_VALUES_PAIRED
 
 def sort_columns_by_dtype_az(dtypes):
     '''

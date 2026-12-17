@@ -14,11 +14,13 @@ from sql_metadata import Parser
 from pandas.api.types import is_numeric_dtype, is_datetime64_dtype
 
 # Exhibit imports
-from ..constants import ORIGINAL_VALUES_REGEX, ORIGINAL_VALUES_PAIRED
+from ..constants import (
+    MISSING_DATA_STR, ORIGINAL_VALUES_REGEX, ORIGINAL_VALUES_PAIRED)
 from ..utils import get_attr_values, shuffle_data
 from ..sql import query_exhibit_database, check_table_exists, execute_sql, create_temp_table
 from ..linkage.hierarchical import generate_linked_anon_df
 from ..linkage.matrix import generate_user_linked_anon_df
+from .missing import generate_placeholder_df_with_missing_data
 from .regex import generate_regex_column
 
 # EXPORTABLE METHODS
@@ -62,6 +64,8 @@ class CategoricalDataGenerator:
         -------
         A dataframe with all categorical columns
         '''
+
+        self._make_fully_missing_columns_samplable()
 
         #1) GENERATE LINKED DFs FROM EACH LINKED COLUMNS GROUP
         for linked_group in (self.spec_dict.get("linked_columns") or []):
@@ -145,6 +149,12 @@ class CategoricalDataGenerator:
         # frequency and periods are always required
         freq = self.spec_dict["columns"][col_name]["frequency"]
         periods = self.spec_dict["columns"][col_name]["uniques"]
+
+        # all-null column: there are no dates to pick from
+        if periods == 0:
+            return pd.Series(
+                pd.NaT, index=range(1 if complete else self.num_rows),
+                name=col_name, dtype="datetime64[ns]")
 
         # if we have both start and end, we generate all values in-between and pick the
         # dates at random to match the number of periods, without repeats
@@ -232,6 +242,11 @@ class CategoricalDataGenerator:
         orig_vals = col_attrs.get("original_values", None)
         target_uniques = col_attrs.get("uniques", None)
 
+        # all-null column: there is nothing to sample from
+        if target_uniques == 0:
+            return generate_placeholder_df_with_missing_data(
+                col_name, paired_cols, self.num_rows)
+
         # generate values based on a regular expression specified in the anonymising_set
         if (
             (isinstance(orig_vals, str) and orig_vals == ORIGINAL_VALUES_REGEX)
@@ -317,7 +332,7 @@ class CategoricalDataGenerator:
             table_name, *sql_column = anon_set.split(".")
             sql_df = query_exhibit_database(table_name, sql_column, uniques)
 
-        # if sql df is an anonymising set with different column names, like mountaints,
+        # if sql df is an anonymising set with different column names, like mountains,
         # we want to rename them to the actual column names used in the spec;
         # alternatively, if the sql df is a lookup and column there match the spec, we
         # make sure to take those columns that match.
@@ -333,6 +348,11 @@ class CategoricalDataGenerator:
             )),
             inplace=True
         )
+
+        # the stored table includes the Missing data row, which mustn't be sampled;
+        # nulls are added later, according to miss_probability
+        if anon_set == "random":
+            sql_df = sql_df.loc[sql_df[col_name] != MISSING_DATA_STR]
 
         #2) GENERATE ANONYMISED ROWS
         if complete:
@@ -396,6 +416,9 @@ class CategoricalDataGenerator:
         # if column has paired columns, return a dataframe with it + paired cols
         paired_cols = col_attrs["paired_columns"]
 
+        if col_attrs["uniques"] == 0:
+            return generate_placeholder_df_with_missing_data(col_name, paired_cols, 1)
+
         # all cat. columns have a missing data placeholder as -1 row so we exclude it
         if paired_cols:
             paired_complete_df = (
@@ -406,6 +429,26 @@ class CategoricalDataGenerator:
             return paired_complete_df
 
         return pd.Series(col_attrs["original_values"].iloc[:-1, 0], name=col_name)
+
+    def _make_fully_missing_columns_samplable(self):
+        '''
+        At miss_probability 1 every real category has a probability of zero, which
+        none of the samplers (standalone or linked) can use. Sample them uniformly
+        instead; MissingDataGenerator nulls every row afterwards.
+        '''
+
+        for col in self.spec_dict["metadata"].get("categorical_columns", []):
+
+            col_attrs = self.spec_dict["columns"][col]
+            orig_vals = col_attrs.get("original_values", None)
+
+            if (col_attrs.get("miss_probability") == 1
+                and isinstance(orig_vals, pd.DataFrame)):
+
+                orig_vals = orig_vals.copy()
+                real = orig_vals[col] != MISSING_DATA_STR
+                orig_vals.loc[real, "probability_vector"] = 1 / max(real.sum(), 1)
+                col_attrs["original_values"] = orig_vals
 
     def _get_column_types(self):
         '''
@@ -620,7 +663,7 @@ class CategoricalDataGenerator:
             total_count = len(group)
             proba_arr = (group
                             .value_counts()
-                            .apply(lambda x: 0 if x == 0 else max(0.001, x / total_count))
+                            .apply(lambda x: 0 if x == 0 else max(0.001, x / total_count)) # noqa: B023
                             .reset_index(level=col_name)
                             .to_numpy(dtype="str")
                             )

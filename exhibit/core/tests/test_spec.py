@@ -2034,6 +2034,16 @@ class TestDateColumn(unittest.TestCase):
 
         self.assertEqual((col.frequency, col.uniques), ("MS", 10))
 
+    def test_from_data_handles_empty_series(self):
+        """
+        Constructor arguments are different if working with empty date column.
+        """
+
+        series = pd.Series([None, None, None])
+        col = tm.DateColumn.from_data(series, name="d")
+
+        self.assertEqual((col.frequency, col.uniques, col.miss_probability), ("D", 0, 1))
+
 
 class TestExhibitSpec(unittest.TestCase):
     """
