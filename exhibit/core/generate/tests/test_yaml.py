@@ -1,46 +1,106 @@
-'''
+"""
 Test the YAML part of the generation routine
-'''
+"""
 
 # Standard library imports
+import re
+import tempfile
 import unittest
+from pathlib import Path
 
 # External library imports
+import pandas as pd
 import yaml
 
 # Exhibit imports
+from exhibit.core.exhibit import Exhibit
 from exhibit.core.spec import ExhibitSpec
+from exhibit.core.sql import query_exhibit_database
 from exhibit.sample.sample import prescribing_data as ref_df
 from exhibit.db import db_util
 
-# Module under test
-from exhibit.core.generate import yaml as tm
-
-class yamlTests(unittest.TestCase):
-    '''
-    Doc string
-    '''
+class TestYAML(unittest.TestCase):
+    """
+    Tests for the YAML spec: writing it from data, and generating data from it
+    after the kind of edits a user would make by hand.
+    """
 
     @classmethod
     def setUpClass(cls):
-        '''
-        Create a list of tables to drop after reference tests finish
-        '''
+        """
+        Create a list of tables to drop after reference tests finish.
+        """
 
         cls._temp_tables = []
 
     @classmethod
     def tearDownClass(cls):
-        '''
-        Clean up local exhibit.db from temp tables
-        '''
+        """
+        Clean up local exhibit.db from temp tables.
+        """
 
         db_util.drop_tables(cls._temp_tables)
 
+    @staticmethod
+    def _null_column(yml, col):
+        """
+        Return the YAML with miss_probability set to 1 for the given column col.
+        """
+
+        # The bracketed group is kept as it is (\g<1>) and covers:
+        #   "\n  {col}:\n"          the column's own heading, indented by 2 spaces
+        #   "(?:    .*\n)*?"        as few 4-space indented lines as needed, so the
+        #                           match can't run on into the next column
+        #   "    miss_probability: " the key we're after
+        # The final ".*" is the old value, which gets replaced by 1
+        pattern = rf"(\n  {col}:\n(?:    .*\n)*?    miss_probability: ).*"
+
+        return re.sub(pattern, r"\g<1>1", yml)
+
+    def _generate(self, df, anon_set=None, null_col=None, inline_limit=50):
+        """
+        Generate a spec from df, edit its YAML and generate data from the result.
+        Returns None if the edited spec fails validation.
+        """
+
+        with tempfile.TemporaryDirectory() as td:
+            spec_path = Path(td, "spec.yml")
+
+            source = Exhibit(
+                command="fromdata", source=df, output=spec_path,
+                inline_limit=inline_limit)
+            source.read_data().generate_spec()
+            source.write_spec()
+
+            # save table name for clean-up as part of test tear down
+            self._temp_tables.append(source.spec.metadata["id"])
+
+            # make the changes a user would make by hand, then save the file again
+            yml = spec_path.read_text()
+
+            if anon_set:
+                yml = yml.replace(
+                    "anonymising_set: random", f"anonymising_set: {anon_set}")
+
+            if null_col:
+                yml = self._null_column(yml, null_col)
+
+            spec_path.write_text(yml)
+
+            target = Exhibit(command="fromspec", source=spec_path, output="dataframe")
+            target.read_spec()
+
+            if not target.validate_spec():
+                return None
+
+            target.execute_spec()
+
+        return target.anon_df
+
     def test_generate_spec_returns_valid_yaml(self):
-        '''
-        Doc string
-        '''
+        """
+        A spec created from data is written as YAML that parses into a dictionary.
+        """
 
         espec       = ExhibitSpec.from_data(ref_df)
         espec_dict  = espec.to_dict()
@@ -52,6 +112,77 @@ class yamlTests(unittest.TestCase):
         self._temp_tables.append(table_id)
 
         self.assertIsInstance(yaml.safe_load(yaml_output), dict)
+
+    def test_null_columns_generate_without_affecting_others(self):
+        """
+        Columns empty in the source, or nulled by setting miss_probability to 1,
+        come out all null without adding nulls to other columns or changing the
+        numerical total.
+        """
+
+        df = pd.DataFrame({
+            "empty"      : pd.Series([None] * 200, dtype=object),
+            "empty_date" : pd.Series([pd.NaT] * 200, dtype="datetime64[ns]"),
+            "flag"       : ["x", "y"] * 100,
+            # over inline_limit, and unrelated to flag so that they are not linked
+            "stored"     : [f"v{i // 2 % 10}" for i in range(200)],
+            "num"        : range(1, 201),
+        })
+
+        result = self._generate(df, null_col="flag", inline_limit=5)
+
+        for col in ["empty", "empty_date", "flag"]:
+            with self.subTest(col):
+                self.assertTrue(result[col].isna().all())
+
+        # the Missing data row of a stored column mustn't be sampled as a value
+        self.assertFalse(result["stored"].isna().any())
+        self.assertEqual(result["num"].sum(), df["num"].sum())
+
+    def test_bare_set_name_needs_a_linked_or_paired_column(self):
+        """
+        A bare set name ("mountains") works for linked and paired columns, whose
+        position says which table column to use, and is rejected for a single
+        column where it would be ambiguous.
+        """
+
+        codes = ["v1", "v2", "v3", "v4"] * 25
+        linked = pd.DataFrame({
+            "board" : ["A", "A", "B", "B"] * 25, "hosp" : codes, "num" : range(100)})
+        # the longer values make "label" the parent of the pair
+        paired = pd.DataFrame({
+            "label" : ["long-" + x for x in codes], "code" : codes, "num" : range(100)})
+
+        table = query_exhibit_database("mountains")
+        valid_pairs = set(zip(table["range"], table["peak"]))
+
+        for df, first, second in [
+            (linked, "board", "hosp"), (paired, "label", "code")]:
+            for limit in [50, 1]:
+                with self.subTest(first, inline_limit=limit):
+                    result = self._generate(df, "mountains", inline_limit=limit)
+
+                    for pair in zip(result[first], result[second]):
+                        self.assertIn(pair, valid_pairs)
+
+        # on its own, "mountains" could mean the range or the peak
+        with self.subTest("unlinked"):
+            single = linked[["board", "num"]]
+            with self.assertRaisesRegex(ValueError, "mountains"):
+                self._generate(single, "mountains", inline_limit=1)
+
+    def test_single_column_can_use_a_db_set(self):
+        """
+        A single column can draw its values from one column of a DB set, written
+        as table.column
+        """
+
+        df = pd.DataFrame({"flag" : ["x", "y"] * 50, "num" : range(100)})
+
+        result = self._generate(df, anon_set="birds.common_name")
+
+        birds = query_exhibit_database("birds")
+        self.assertTrue(result["flag"].isin(birds["common_name"]).all())
 
 if __name__ == "__main__" and __package__ is None:
     #overwrite __package__ builtin as per PEP 366
