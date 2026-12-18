@@ -302,6 +302,24 @@ def exceeds_inline_limit(spec_dict, col):
 
     return result
 
+def has_inline_values(spec_dict, col):
+    '''
+    True if a column's categories, with their probabilities and numerical weights,
+    are in the spec itself as an original_values table.
+
+    That's not the case when values are in the exhibit DB because they exceed the
+    inline limit, or when the column draws them from a DB set (like mountains.peak).
+    A DB set column has only a marker string in original_values, so there are no
+    probabilities to follow and its values are drawn uniformly from the set.
+
+    Like exceeds_inline_limit, only meant for non-child categorical columns.
+    '''
+
+    return (
+        not exceeds_inline_limit(spec_dict, col) and
+        isinstance(spec_dict["columns"][col]["original_values"], pd.DataFrame)
+    )
+
 def count_core_rows(spec_dict):
     '''
     Calculate number of rows to generate probabilistically

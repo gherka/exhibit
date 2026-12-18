@@ -16,7 +16,7 @@ from pandas.api.types import is_numeric_dtype, is_datetime64_dtype
 # Exhibit imports
 from ..constants import (
     MISSING_DATA_STR, ORIGINAL_VALUES_REGEX, ORIGINAL_VALUES_PAIRED)
-from ..utils import get_attr_values, shuffle_data
+from ..utils import get_attr_values, has_inline_values, shuffle_data
 from ..sql import query_exhibit_database, check_table_exists, execute_sql, create_temp_table
 from ..linkage.hierarchical import generate_linked_anon_df
 from ..linkage.matrix import generate_user_linked_anon_df
@@ -254,8 +254,9 @@ class CategoricalDataGenerator:
             return generate_regex_column(
                 anon_set, col_name, self.num_rows, target_uniques)
 
-        # values were stored in SQL; randomise based on uniform distribution
-        if col_attrs["uniques"] > self.spec_dict["metadata"]["inline_limit"]:
+        # values were stored in SQL or come from a DB set (no probabilities to follow);
+        # randomise based on uniform distribution
+        if not has_inline_values(self.spec_dict, col_name):
             return self._generate_from_sql(col_name, col_attrs)
 
         # we have access to original_values and the paths are dependant on anon_set

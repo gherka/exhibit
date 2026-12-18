@@ -1162,6 +1162,24 @@ class TestCategoricalColumn(unittest.TestCase):
                 "Unrecognised anon_set",
             ),
             (
+                "typo in DB table",
+                lambda: tm.CategoricalColumn(name="c", anon_set="mntains.peak"),
+                ValueError,
+                "Unrecognised anon_set",
+            ),
+            (
+                "typo in DB column",
+                lambda: tm.CategoricalColumn(name="c", anon_set="mountains.pek"),
+                ValueError,
+                "Unrecognised anon_set",
+            ),
+            (
+                "typo in bare DB table",
+                lambda: tm.CategoricalColumn(name="c", anon_set="mntains"),
+                ValueError,
+                "Unrecognised anon_set",
+            ),
+            (
                 "bare SELECT",
                 lambda: tm.CategoricalColumn(name="c", anon_set="SELECT"),
                 ValueError,
@@ -1267,6 +1285,7 @@ class TestCategoricalColumn(unittest.TestCase):
             ("SELECT a FROM b", ORIGINAL_VALUES_SQL),
             ("  select  a from b", ORIGINAL_VALUES_SQL),
             ("mountains.peak", f"{ORIGINAL_VALUES_DB}: mountains"),
+            ("mountains", f"{ORIGINAL_VALUES_DB}: mountains"),
             (lambda x: x, ORIGINAL_VALUES_FUNCTION),
         ]
 

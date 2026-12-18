@@ -62,7 +62,7 @@ def query_exhibit_database(
         db_url = make_url("sqlite:///" + db_path + "?mode=r")
 
     # define fully qualified table name, including schema if provided
-    table_full_name = table_name if db_schema is None else ".".join([db_schema, table_name])
+    table_full_name = table_name if db_schema is None else f"{db_schema}.{table_name}"
 
     # column can come in as a string or as an empty list or as ["string"]
     if column and isinstance(column, list):
@@ -256,7 +256,7 @@ def get_number_of_table_rows(table_name, column=None, db_path=None):
     if "." in table_name:
         table_name, column = table_name.split(".")
 
-    table_full_name = table_name if db_schema is None else ".".join([db_schema, table_name])
+    table_full_name = table_name if db_schema is None else f"{db_schema}.{table_name}"
 
     # create metadata object of the DB, reflecting the required table
     metadata = MetaData(schema=db_schema)
@@ -302,7 +302,7 @@ def get_number_of_table_columns(table_name, db_path=None):
     # create engine and connection
     engine = create_engine(db_url)
 
-    table_full_name = table_name if db_schema is None else ".".join([db_schema, table_name])
+    table_full_name = table_name if db_schema is None else f"{db_schema}.{table_name}"
 
     # create metadata object of the DB, reflecting the required table
     metadata = MetaData(schema=db_schema)
@@ -321,18 +321,43 @@ def get_number_of_table_columns(table_name, db_path=None):
 
 def check_table_exists(table_name, db_path=None):
     '''
-    Doc string
+    Check that a table / column exists in the exhibit database.
+
+    Parameters
+    ----------
+    table_name : str
+        Either a plain table name, like mountains, or an anonymising set in
+        the table.column notation, like mountains.peak. In the latter case,
+        the table must also have the column.
+    db_path : str
+        primarily used for testing when creating temporary database.
+
+    Returns
+    -------
+    bool
     '''
 
+    table_name, dot, column_name = table_name.partition(".")
+
     db_url = os.environ.get("EXHIBIT_DB_URL", None)
+    db_schema = os.environ.get("EXHIBIT_DB_SCHEMA", None)
     db_path = db_path if db_path else package_dir(EXHIBIT_DB_LOCAL)
 
     if db_url is None:
         db_url = make_url("sqlite:///" + db_path + "?mode=r")
 
-    # create engine and inspect
+    # create engine and inspector
     engine = create_engine(db_url)
-    result = inspect(engine).has_table(table_name)
+    inspector = inspect(engine)
+    has_table = inspector.has_table(table_name, schema=db_schema)
+
+    # a dot with nothing after it is a missing column, not a plain table name
+    if has_table and dot:
+        result = column_name in {
+            c["name"] for c in inspector.get_columns(table_name, schema=db_schema)
+        }
+    else:
+        result = has_table
 
     # shut down the engine which closes all associated connections
     engine.dispose()

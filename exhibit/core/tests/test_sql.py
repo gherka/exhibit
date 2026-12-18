@@ -19,14 +19,14 @@ from exhibit.core.constants import EXHIBIT_DB_LOCAL
 # Module under test
 from exhibit.core import sql  as tm
 
-class sqlTests(unittest.TestCase):
+class TestSQL(unittest.TestCase):
     '''
     Collection of unit tests for the sql.py module
     '''
 
     def test_connection_to_sqlite(self):
         '''
-        Check that the connect_to_anon returns a 
+        Check that the connect_to_anon returns a
         cursor object
         '''
 
@@ -59,7 +59,7 @@ class sqlTests(unittest.TestCase):
         '''
 
         with tempfile.TemporaryDirectory() as td:
-            
+
             db_name = "test.db"
             db_path = abspath(join(td, db_name))
 
@@ -99,11 +99,31 @@ class sqlTests(unittest.TestCase):
         '''
         There are 2 columns in the mountains table
         '''
-        
+
         self.assertEqual(
             tm.get_number_of_table_columns("mountains"),
             2
         )
+
+    def test_check_table_exists(self):
+        '''
+        Tables can be given by name only or as table.column, in which case
+        both the table and the column have to exist.
+        '''
+
+        cases = [
+            ("mountains",       True),
+            ("mountains.peak",  True),
+            ("mountains.range", True),
+            ("mntains",         False),
+            ("mntains.peak",    False),
+            ("mountains.pek",   False),
+            ("mountains.",      False),
+        ]
+
+        for anon_set, expected in cases:
+            with self.subTest(anon_set=anon_set):
+                self.assertIs(tm.check_table_exists(anon_set), expected)
 
 if __name__ == "__main__" and __package__ is None:
     #overwrite __package__ builtin as per PEP 366

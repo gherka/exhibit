@@ -7,7 +7,6 @@ the matrix module.
 
 # Standard library imports
 from itertools import combinations
-from typing import Tuple, List
 from collections import deque, defaultdict
 
 # External library imports
@@ -15,7 +14,7 @@ import pandas as pd
 import numpy as np
 
 # Exhibit import
-from ..utils import exceeds_inline_limit, is_paired
+from ..utils import exceeds_inline_limit, has_inline_values, is_paired
 from ..sql import query_exhibit_database
 from ..constants import MISSING_DATA_STR, ORIGINAL_VALUES_PAIRED
 
@@ -46,7 +45,7 @@ class LinkedColumnsTree:
 
         self.chain_counter = 1
         self.chains = self.process_nodes(connections)
-        self.tree = list((i, l) for i, l in self.chains.items())
+        self.tree = [(i, l) for i, l in self.chains.items()]
 
     def process_nodes(self, connections, chains=None):
         '''
@@ -155,27 +154,21 @@ class LinkedColumnsTree:
         that are already included in other chains.
         '''
 
-        if connection[0] in chain and connection[1] in chain:
-            return True
-        return False
+        return connection[0] in chain and connection[1] in chain
 
     def can_extend_chain(self, connection, chain):
         '''
         Convenience function
         '''
 
-        if connection[0] == chain[-1]:
-            return True
-        return False
+        return connection[0] == chain[-1]
 
     def can_prepend_chain(self, connection, chain):
         '''
         Convenience function
         '''
 
-        if connection[1] == chain[0]:
-            return True
-        return False
+        return connection[1] == chain[0]
 
     def splice_node(self, connection, connections, chain, inner_loop):
         '''
@@ -206,7 +199,7 @@ class LinkedColumnsTree:
                 closing_node = connection[1]
                 splice_node = connection[0]
 
-            if splice_node:
+            if splice_node: # noqa
 
                 if (
                     opening_node in chain and
@@ -218,7 +211,7 @@ class LinkedColumnsTree:
 
         return False
 
-def generate_linked_anon_df(spec_dict, linked_group: Tuple[int, List[str]], num_rows):
+def generate_linked_anon_df(spec_dict, linked_group: tuple[int, list[str]], num_rows):
     '''
     Create a dataframe for a SINGLE linked group
 
@@ -280,7 +273,7 @@ def find_hierarchically_linked_columns(df, spec, user_linked_cols=None):
         cols = cols.difference(set(user_linked_cols))
 
     # since set is unordered, the linked tree can change from one run to another
-    cols = list(sorted(cols))
+    cols = sorted(cols)
 
     #combinations produce a pair only once (AB, not AB + BA)
     for col1, col2 in combinations(cols, 2):
@@ -453,7 +446,7 @@ class _LinkedDataGenerator:
     pattern.
     '''
 
-    def __init__(self, spec_dict, linked_group: Tuple[int, List[str]], num_rows):
+    def __init__(self, spec_dict, linked_group: tuple[int, list[str]], num_rows):
 
         self.spec_dict = spec_dict
         self.rng = spec_dict["_rng"]
@@ -475,15 +468,13 @@ class _LinkedDataGenerator:
 
         #find the FIRST "base_col" with weights, starting from the end of the list
         #weights and probabilities are only there for columns whose
-        #unique count <= inline limit
-        inline_limit = spec_dict["metadata"]["inline_limit"]
-
+        #unique count <= inline limit and which don't draw values from a DB set
         for i, col_name in enumerate(reversed(self.linked_cols)):
 
             if is_paired(spec_dict, col_name):
                 continue
 
-            if spec_dict["columns"][col_name]["uniques"] <= inline_limit:
+            if has_inline_values(spec_dict, col_name):
                 self.base_col = col_name
                 self.base_col_pos = len(self.linked_cols) - (i + 1)
                 self.base_col_unique_count = spec_dict["columns"][col_name]["uniques"]
@@ -636,7 +627,7 @@ class _LinkedDataGenerator:
         # or other aliased dataset.
         linked_table_name = f"temp_{self.id}_{self.linked_group[0]}"
 
-        for linked_col in self.linked_cols: #noqa
+        for linked_col in self.linked_cols:
 
             anon_set = self.spec_dict["columns"][linked_col]["anonymising_set"]
             orig_vals = self.spec_dict["columns"][linked_col]["original_values"]
@@ -891,7 +882,7 @@ def _merge_common_member_tuples(paired_tuples):
         grouped.append(queue.pop())
 
     #convert back to mutable lists so that we can access indices
-    result = [list(sorted(x, key=lambda x: original_sort_order[x])) for x in grouped]
+    result = [sorted(x, key=lambda x: original_sort_order[x]) for x in grouped]
     return result
 
 def _create_paired_columns_lookup(spec_dict, base_column):

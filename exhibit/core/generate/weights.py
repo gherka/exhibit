@@ -11,7 +11,7 @@ import numpy as np
 
 # Exhibit import
 from ..constants import MISSING_DATA_STR
-from ..utils import exceeds_inline_limit, is_paired
+from ..utils import has_inline_values, is_paired
 from ..sql import query_exhibit_database
 
 # EXPORTABLE METHODS
@@ -61,8 +61,8 @@ def generate_weights_table(spec_dict, target_cols):
         equal_weight = 1 if is_empty else 1 / val_count
         full_anon_flag = False
 
-        #if column is put into exhibit DB, weights are always uniform
-        if exceeds_inline_limit(spec_dict, cat_col):
+        #if column is put into exhibit DB or uses a DB set, weights are always uniform
+        if not has_inline_values(spec_dict, cat_col):
 
             full_anon_flag = True
             ws_df = _generate_weights_dataframe_from_sql(cat_col, spec_dict, num_cols)
