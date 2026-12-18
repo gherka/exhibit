@@ -30,7 +30,7 @@ def generate_geospatial_column(col_name, h3_ids, h3_probs, number_of_rows, rng):
         how many rows to generate
     rng:           : numpy random generator
         random generator passed on from spec_dict
-    
+
     Returns
     -------
     pd.DataFrame with two columns: latitude and longitude, prefixed with col_name
@@ -106,12 +106,14 @@ def geo_make_regions(
     geo_target_cols_table_names = []
     for target_col in geo_target_cols:
 
-        h3_table_name = spec_dict["columns"][target_col]["h3_table"]
-        geo_target_cols_table_names.append(h3_table_name)
+        h3_tbl = spec_dict["columns"][target_col]["h3_table"]
+        geo_target_cols_table_names.append(h3_tbl)
 
     if len(set(geo_target_cols_table_names)) != 1: #pragma: no cover
         raise RuntimeError(
             "Columns used for make_geo_regions action rely on different h3 tables")
+
+    h3_table_name = geo_target_cols_table_names[0]
 
     # add placeholders for output columns
     target_cols = []
@@ -120,7 +122,7 @@ def geo_make_regions(
         target_cols.extend(temp_target_cols)
     # in case values for partition columns are null
     df[target_cols] = np.nan
-    
+
     # get the geo df with h3s (any one of the given geo_target_cols is fine)
     h3_ids = (
         query_exhibit_database(table_name=h3_table_name, column="h3", order="h3")
@@ -155,14 +157,14 @@ def geo_make_regions(
     else:
         i = 0
         while i < (grouped_idx.nlevels - 1):
-            
+
             if prev_result is None:
                 prev_result = _create_contiguous_regions(
                     geo_df, target_n_regions=n_regions, rng=rng)
             # hm..unsure?
             else:
                 prev_result = final_result #pragma: no cover
-            
+
             region_counts = (
                 grouped_idx.to_frame().groupby(level=i, observed=True).size().to_list())
 
@@ -175,10 +177,10 @@ def geo_make_regions(
             i = i + 1
 
     # assign the regions to the data df
-    for i, grouped in enumerate(grouped):
+    for i, grp in enumerate(grouped):
 
-        group = grouped[1]
-        index = grouped[0]
+        group = grp[1]
+        index = grp[0]
         region_ids = geo_df.loc[final_result[i], "h3"].values
         num_rows = len(group)
 
@@ -229,16 +231,16 @@ def _create_contiguous_regions(
 
     if target_n_regions == 1: #pragma: no cover
         return [original_df.index]
-    
+
     if prev_regions_idx is None:
         prev_regions_idx = [original_df.index]
-    
+
     if final_regions_idx is None:
         final_regions_idx = [original_df.index]
-    
+
     if current_n_regions == target_n_regions:
         return final_regions_idx
-    
+
     df = original_df.loc[prev_regions_idx.pop()]
 
     p1_lat_min, p1_lat_max = np.quantile(df["lat"], [0.2, 0.4])
@@ -269,14 +271,14 @@ def _create_contiguous_regions(
 
     line = LineString([p1, p2])
     scaled_line = scale(line, xfact=15.0, yfact=15.0, zfact=1.0, origin="center")
-    
+
     # to avoid very thin regions, change the rotation angle of the cutting line based
     # on the aspect rato; 2 is a magic number; another option is to use a tighter "crop"
     # of the initial bounding box for the polygon.
     if aspect_ratio > 2:
         rotation_angle_low = 70
         rotation_angle_high = 110
-    
+
     else:
         rotation_angle_low = 160
         rotation_angle_high = 200
@@ -299,7 +301,7 @@ def _create_contiguous_regions(
 
     # sometimes random splitting of the bounding box can lead to a situation when
     # all valid centroids are on one side. In that case, retry the split again!
-    # in theory, you should always end up with a valid split unless the number of 
+    # in theory, you should always end up with a valid split unless the number of
     # regions is so large that it splits the hex into two. In such a case, increase
     # hex resolution.
     retries = 0
@@ -314,7 +316,7 @@ def _create_contiguous_regions(
 
         idx_child_1 = (
             df[df.apply(
-                lambda x: result[0].buffer(0.1).contains(Point(x["lat"], x["long"])),
+                lambda x: result[0].buffer(0.1).contains(Point(x["lat"], x["long"])), # noqa
                 axis=1)].index
             )
         idx_child_2 = pd.Index(np.setdiff1d(df.index, idx_child_1))
@@ -322,24 +324,23 @@ def _create_contiguous_regions(
         retries = retries + 1
 
     final_regions_idx.extend([idx_child_1, idx_child_2])
-    
+
     parent_idx = None
     for i, _ in enumerate(final_regions_idx):
         if final_regions_idx[i].equals(idx_child_1.union(idx_child_2)):
             parent_idx = i
-            
-    if parent_idx is not None:       
+
+    if parent_idx is not None:
         del final_regions_idx[parent_idx]
-    
+
     prev_regions_idx.insert(0, idx_child_1)
     prev_regions_idx.insert(0, idx_child_2)
-    
+
     if current_n_regions == 0:
         current_n_regions = 2
     else:
-        current_n_regions = current_n_regions + 1        
-        
+        current_n_regions = current_n_regions + 1
+
     return _create_contiguous_regions(
         original_df, target_n_regions, rng, current_n_regions,
         prev_regions_idx, final_regions_idx)
-    

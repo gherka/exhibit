@@ -305,7 +305,7 @@ class Exhibit:
                 "custom_constraints", None)
 
             if custom_constraints:
-                for _, cc in custom_constraints.items():
+                for cc in custom_constraints.values():
                     cc_targets = cc["targets"]
                     for target_str, target_action in cc_targets.items():
                         if target_action[:3] == "geo":
@@ -372,8 +372,8 @@ class Exhibit:
 
         if (ccs:=self.spec_dict["constraints"]["custom_constraints"]):
 
-            for _, cc in ccs.items():
-                for targets_string in cc["targets"].keys():
+            for cc in ccs.values():
+                for targets_string in cc["targets"]:
                     constraint_targets.extend(
                         [x.strip() for x in targets_string.split(",")])
 

@@ -2,4 +2,4 @@
 Exhibit
 '''
 
-from .core import exhibit
+from .core import exhibit as exhibit

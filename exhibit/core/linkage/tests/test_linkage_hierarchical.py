@@ -33,7 +33,7 @@ class linkageTests(unittest.TestCase):
                 [
                 "All Specialties",
                 "Medical",
-                "Medical", 
+                "Medical",
                 "Medical",
                 "Surgery",
                 "Surgery",
@@ -86,7 +86,7 @@ class linkageTests(unittest.TestCase):
                 "C5": {
                     "original_values":"Dataframe"
                 }
-                
+
             }
         }
 
@@ -105,7 +105,7 @@ class linkageTests(unittest.TestCase):
                 [
                 "All Specialties",
                 "Medical",
-                "Medical", 
+                "Medical",
                 "Medical",
                 "Surgery",
                 "Surgery",
@@ -158,7 +158,7 @@ class linkageTests(unittest.TestCase):
                 "C5": {
                     "original_values":"Dataframe"
                 }
-                
+
             }
         }
 
@@ -208,7 +208,7 @@ class linkageTests(unittest.TestCase):
                 "C4": {
                     "original_values":"Dataframe"
                 },
-                
+
             }
         }
         # lists with equal elements, ignoring order
@@ -227,7 +227,7 @@ class linkageTests(unittest.TestCase):
                 [
                 "All Specialties",
                 "Medical",
-                "Medical", 
+                "Medical",
                 "Medical",
                 "Surgery",
                 "Surgery",
@@ -269,7 +269,7 @@ class linkageTests(unittest.TestCase):
         '''
         Doc string
         '''
-        
+
         with patch(
             "exhibit.core.linkage.hierarchical._LinkedDataGenerator.__init__"
             ) as mock_init:
@@ -292,7 +292,7 @@ class linkageTests(unittest.TestCase):
                         }),
                     "paired_columns" : []
                 },
-                
+
             }
 
         }
@@ -315,11 +315,11 @@ class linkageTests(unittest.TestCase):
             "C2":["spam", "spam", "eggs", "eggs"]
             })
 
-        setattr(test_LDG, "spec_dict", test_dict)
-        setattr(test_LDG, "table_name", "temp_1234_0")
-        setattr(test_LDG, "id", "1234")
-        setattr(test_LDG, "linked_group", (0, ["C1", "C2"]))
-        setattr(test_LDG, "linked_cols", ["C1", "C2"])
+        test_LDG.spec_dict    = test_dict
+        test_LDG.table_name   = "temp_1234_0"
+        test_LDG.id           = "1234"
+        test_LDG.linked_group = (0, ["C1", "C2"])
+        test_LDG.linked_cols  = ["C1", "C2"]
 
         assert_frame_equal(
             left=test_LDG.alias_linked_column_values(test_linked_df),
@@ -339,7 +339,7 @@ class linkageTests(unittest.TestCase):
         '''
 
         sql_df = pd.DataFrame(data={
-            "A":list(sorted([f"A{i}" for i in range(5)]*2)) + [MISSING_DATA_STR],
+            "A": sorted([f"A{i}" for i in range(5)]*2) + [MISSING_DATA_STR],
             "B": [f"B{i}" for i in range(10)] + [MISSING_DATA_STR]
         })
 
@@ -350,13 +350,13 @@ class linkageTests(unittest.TestCase):
             mock_init.return_value = None
             test_LDG = tm._LinkedDataGenerator(Mock, Mock, Mock)
 
-            setattr(test_LDG, "num_rows", 10000)
-            setattr(test_LDG, "sql_df", sql_df)
-            setattr(test_LDG, "linked_cols", ["A", "B"])
-            setattr(test_LDG, "rng", np.random.default_rng(seed=0))
+            test_LDG.num_rows    =  10000
+            test_LDG.sql_df      =  sql_df
+            test_LDG.linked_cols =  ["A", "B"]
+            test_LDG.rng         =  np.random.default_rng(seed=0)
 
         result = test_LDG.scenario_1()
-        
+
         # for uniform distribution we're allowing +-5% in the difference of frequencies
         expected_std_A = 100
         expected_std_B = 50
@@ -366,12 +366,12 @@ class linkageTests(unittest.TestCase):
 
     def test_scenario_2_random(self):
         '''
-        In this scenario, we need to respect the probabilities where they are given 
+        In this scenario, we need to respect the probabilities where they are given
         for a column that is not the most granular, like NHS Board column in the
         NHS Board - NHS Hospital linked group.
 
         In the test case, A4 should have greater probability than other A-s and
-        within each A, B-s should be uniform. 
+        within each A, B-s should be uniform.
         '''
 
         test_dict = {
@@ -403,18 +403,18 @@ class linkageTests(unittest.TestCase):
             mock_init.return_value = None
             test_LDG = tm._LinkedDataGenerator(Mock, Mock, Mock)
 
-            setattr(test_LDG, "spec_dict", test_dict)
-            setattr(test_LDG, "rng", np.random.default_rng(seed=0))
-            setattr(test_LDG, "anon_set", "random")
-            setattr(test_LDG, "base_col", "A")
-            setattr(test_LDG, "base_col_pos", 0)
-            setattr(test_LDG, "base_col_unique_count", 5)
-            setattr(test_LDG, "num_rows", 10000)
-            setattr(test_LDG, "sql_df", sql_df)
-            setattr(test_LDG, "linked_cols", ["A", "B"])
+            test_LDG.spec_dict             =  test_dict
+            test_LDG.rng                   =  np.random.default_rng(seed=0)
+            test_LDG.anon_set              =  "random"
+            test_LDG.base_col              =  "A"
+            test_LDG.base_col_pos          =  0
+            test_LDG.base_col_unique_count =  5
+            test_LDG.num_rows              =  10000
+            test_LDG.sql_df                =  sql_df
+            test_LDG.linked_cols           =  ["A", "B"]
 
         result = test_LDG.scenario_2()
-        
+
         # Bs in sub-groups should be uniform, As should follow the probabilities
         # We allow for 5-10% difference from the uniform value due to random sampling
         zero_1s = [f"A{i}" for i in range(4)]
@@ -422,7 +422,7 @@ class linkageTests(unittest.TestCase):
         #base_col is OK to test against probabilities - they are generated first
         as_prob_zero1 = result["A"].value_counts().loc[zero_1s]
         as_prob_zero6 = result["A"].value_counts().loc["A4"]
-        
+
         #"child" columns have to be tested against their group's std() to avoid the
         # effects of differnt "parents" having slightly higher / lower frequencies.
         #note that pandas's std() is for samples, and we need population std()
@@ -444,7 +444,7 @@ class linkageTests(unittest.TestCase):
         #somewhat arbitrary bounds for standard deviations
         self.assertTrue(all(bs_std_zero1 <= 50))
         self.assertLessEqual(bs_std_zero6, 150)
-    
+
     def test_scenario_2_random_4_cols(self):
         '''
         Each column has 2 child values.
@@ -491,18 +491,18 @@ class linkageTests(unittest.TestCase):
             mock_init.return_value = None
             test_LDG = tm._LinkedDataGenerator(Mock, Mock, Mock)
 
-            setattr(test_LDG, "spec_dict", test_dict)
-            setattr(test_LDG, "rng", np.random.default_rng(seed=0))
-            setattr(test_LDG, "anon_set", "random")
-            setattr(test_LDG, "base_col", "B")
-            setattr(test_LDG, "base_col_pos", 1)
-            setattr(test_LDG, "base_col_unique_count", 4)
-            setattr(test_LDG, "num_rows", 10000)
-            setattr(test_LDG, "sql_df", sql_df)
-            setattr(test_LDG, "linked_cols", ["A", "B", "C", "D"])
+            test_LDG.spec_dict             = test_dict
+            test_LDG.rng                   = np.random.default_rng(seed=0)
+            test_LDG.anon_set              = "random"
+            test_LDG.base_col              = "B"
+            test_LDG.base_col_pos          = 1
+            test_LDG.base_col_unique_count = 4
+            test_LDG.num_rows              = 10000
+            test_LDG.sql_df                = sql_df
+            test_LDG.linked_cols           = ["A", "B", "C", "D"]
 
         result = test_LDG.scenario_2()
-        
+
         #first test that high-level column (A) is correctly split ~20-80
         self.assertAlmostEqual(
             0.2/0.8,
@@ -519,14 +519,14 @@ class linkageTests(unittest.TestCase):
 
         #finally, a sense check that we have 10000 generated rows at the end
         self.assertEqual(result.shape[0], 10000)
-    
+
     def test_scenario_2_aliased(self):
         '''
-        In this scenario, we need to respect the probabilities where they are given 
+        In this scenario, we need to respect the probabilities where they are given
         for an aliased column that is not the most granular, like NHS Board column
         in the NHS Board - NHS Hospital linked group.
 
-        In the test case, A4 (aliased to Andes) should have greater probability than 
+        In the test case, A4 (aliased to Andes) should have greater probability than
         other A-s and within each A, B-s should be uniform.
         '''
 
@@ -560,25 +560,25 @@ class linkageTests(unittest.TestCase):
             mock_init.return_value = None
             test_LDG = tm._LinkedDataGenerator(Mock, Mock, Mock)
 
-            setattr(test_LDG, "spec_dict", test_dict)
-            setattr(test_LDG, "rng", np.random.default_rng(seed=0))
-            setattr(test_LDG, "anon_set", "mountains")
-            setattr(test_LDG, "base_col", "A")
-            setattr(test_LDG, "base_col_pos", 0)
-            setattr(test_LDG, "base_col_unique_count", 5)
-            setattr(test_LDG, "num_rows", 10000)
-            setattr(test_LDG, "sql_df", sql_df)
-            setattr(test_LDG, "linked_cols", ["A", "B"])
+            test_LDG.spec_dict             = test_dict
+            test_LDG.rng                   = np.random.default_rng(seed=0)
+            test_LDG.anon_set              = "mountains"
+            test_LDG.base_col              = "A"
+            test_LDG.base_col_pos          = 0
+            test_LDG.base_col_unique_count = 5
+            test_LDG.num_rows              = 10000
+            test_LDG.sql_df                = sql_df
+            test_LDG.linked_cols           = ["A", "B"]
 
         result = test_LDG.scenario_2()
-        
+
         #remeber that values are mapped by position - A0 is first value in the
         #range column of mountains - Alps.
         zero_1s = ["Alps", "Caucasus", "Himalayas", "Sain Elias"]
 
         as_prob_zero1 = result["A"].value_counts().filter(zero_1s)
         as_prob_zero6 = result["A"].value_counts().loc["Andes"]
-        
+
         bs_std_zero1 = (result
             .groupby("A")["B"]
             .apply(lambda x: x.value_counts().std(ddof=0))
@@ -597,7 +597,7 @@ class linkageTests(unittest.TestCase):
         #somewhat arbitrary bounds for standard deviations
         self.assertTrue(all(bs_std_zero1 <= 50))
         self.assertLessEqual(bs_std_zero6, 150)
-    
+
     def test_scenario_3_random(self):
         '''
         Doc string
@@ -632,15 +632,15 @@ class linkageTests(unittest.TestCase):
             mock_init.return_value = None
             test_LDG = tm._LinkedDataGenerator(Mock, Mock, Mock)
 
-            setattr(test_LDG, "spec_dict", test_dict)
-            setattr(test_LDG, "rng", np.random.default_rng(seed=0))
-            setattr(test_LDG, "anon_set", "random")
-            setattr(test_LDG, "base_col", "B")
-            setattr(test_LDG, "base_col_pos", 1)
-            setattr(test_LDG, "base_col_unique_count", 6)
-            setattr(test_LDG, "num_rows", 10000)
-            setattr(test_LDG, "sql_df", sql_df)
-            setattr(test_LDG, "linked_cols", ["A", "B"])
+            test_LDG.spec_dict             = test_dict
+            test_LDG.rng                   = np.random.default_rng(seed=0)
+            test_LDG.anon_set              = "random"
+            test_LDG.base_col              = "B"
+            test_LDG.base_col_pos          = 1
+            test_LDG.base_col_unique_count = 6
+            test_LDG.num_rows              = 10000
+            test_LDG.sql_df                = sql_df
+            test_LDG.linked_cols           = ["A", "B"]
 
         result = test_LDG.scenario_3()
 
@@ -693,15 +693,15 @@ class linkageTests(unittest.TestCase):
             mock_init.return_value = None
             test_LDG = tm._LinkedDataGenerator(Mock, Mock, Mock)
 
-            setattr(test_LDG, "spec_dict", test_dict)
-            setattr(test_LDG, "rng", np.random.default_rng(seed=0))
-            setattr(test_LDG, "anon_set", "mountains")
-            setattr(test_LDG, "base_col", "B")
-            setattr(test_LDG, "base_col_pos", 1)
-            setattr(test_LDG, "base_col_unique_count", 6)
-            setattr(test_LDG, "num_rows", 10000)
-            setattr(test_LDG, "sql_df", sql_df)
-            setattr(test_LDG, "linked_cols", ["A", "B"])
+            test_LDG.spec_dict             = test_dict
+            test_LDG.rng                   = np.random.default_rng(seed=0)
+            test_LDG.anon_set              = "mountains"
+            test_LDG.base_col              = "B"
+            test_LDG.base_col_pos          = 1
+            test_LDG.base_col_unique_count = 6
+            test_LDG.num_rows              = 10000
+            test_LDG.sql_df                = sql_df
+            test_LDG.linked_cols           = ["A", "B"]
 
         result = test_LDG.scenario_3()
 
@@ -737,13 +737,13 @@ class linkageTests(unittest.TestCase):
         '''
 
         test_connections = [
-            ("A", "D"),  
-            ("C", "D"), 
+            ("A", "D"),
+            ("C", "D"),
             ("F", "G"),
             ("B", "D"),
             ("E", "F"), #pre-pend to (F,G)
-            ("A", "C"), 
-            ("A", "B"), 
+            ("A", "C"),
+            ("A", "B"),
             ("B", "C"),
             ("G", "H"), #append to (E,F,G)
             ("I", "J")  #independent group

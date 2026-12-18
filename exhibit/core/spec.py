@@ -300,7 +300,7 @@ class BaseMapping(MutableMapping):
             )
 
         # NaN is the one scalar that isn't equal to itself
-        if isinstance(a, (float, np.floating)) and isinstance(b, (float, np.floating)):
+        if isinstance(a, (float, np.floating)) and isinstance(b, (float, np.floating)): # noqa
             if math.isnan(a) and math.isnan(b):
                 return True
 
@@ -312,7 +312,9 @@ class BaseMapping(MutableMapping):
 
         return bool(a == b)
 
-    def update(self, other={}, /, **kwargs):
+    def update(self, other=None, /, **kwargs):
+        if other is None:
+            other = {}
         if not isinstance(other, Mapping):
             raise TypeError(
                 f"{type(self).__name__}.update() requires a mapping, "
@@ -655,7 +657,7 @@ class ExhibitSpec(SectionMapping):
 
         # optional CLI parameters
         inline_limit     = kwargs.get("inline_limit", 30)
-        user_linked_cols = kwargs.get("user_linked_cols", list())
+        user_linked_cols = kwargs.get("user_linked_cols", [])
         db_prob_cols     = kwargs.get("save_probabilities", set())
         id               = kwargs.get("id", generate_table_id())
 
@@ -797,7 +799,7 @@ class Metadata(SectionMapping):
     '''
 
     # maps each metadata derived key to the "type" value column objects/dicts carry
-    _TYPE_MAP = {
+    _TYPE_MAP = { # noqa
         "uuid_columns"       : ColumnType.UUID,
         "categorical_columns": ColumnType.CATEGORICAL,
         "numerical_columns"  : ColumnType.NUMERICAL,
@@ -1725,7 +1727,7 @@ class CategoricalColumn(BaseColumn):
         # inline_limit / numerical_weights properties below) are derived
         # from. Kept outside _attrs so they're never part of dict(col) / the
         # YAML directly - only their derived result, original_values, is.
-        self._inputs = dict(
+        self._inputs = dict( # noqa
             is_random=is_random, is_regex=is_regex, is_sql=is_sql,
             is_db=is_db, is_function=is_function, anon_set=anon_set,
             category_names=category_names, category_probs=category_probs,

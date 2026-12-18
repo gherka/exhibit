@@ -45,7 +45,7 @@ class missingDataTests(unittest.TestCase):
             mock_init.return_value = None
             generatorMock = tm.MissingDataGenerator(Mock(), Mock())
 
-        setattr(generatorMock, "data", test_df)
+        generatorMock.data = test_df
 
         self.assertTrue(
             isinstance(generatorMock.data,
@@ -120,7 +120,7 @@ class missingDataTests(unittest.TestCase):
             },
             "constraints" : {
                 "custom_constraints" : {},
-                
+
                 },
             "linked_columns" : []
         }
@@ -132,7 +132,7 @@ class missingDataTests(unittest.TestCase):
         test_gen = tm.MissingDataGenerator(test_dict, Mock())
         result = test_gen._find_columns_with_linked_missing_data()
 
-        self.assertCountEqual(expected, result) 
+        self.assertCountEqual(expected, result)
 
     def test_linked_columns_with_missing_data_identified(self):
         '''
@@ -182,7 +182,7 @@ class missingDataTests(unittest.TestCase):
         test_gen = tm.MissingDataGenerator(test_dict, Mock())
         result = test_gen._find_columns_with_linked_missing_data()
 
-        self.assertCountEqual(expected, result)     
+        self.assertCountEqual(expected, result)
 
     def test_linked_and_paired_columns_with_missing_data_identified(self):
         '''
@@ -225,11 +225,11 @@ class missingDataTests(unittest.TestCase):
         test_gen = tm.MissingDataGenerator(test_dict, Mock())
         result = test_gen._find_columns_with_linked_missing_data()
 
-        self.assertTrue(expected[0], result[0])      
-        
+        self.assertTrue(expected[0], result[0])
+
     def test_make_null_constraint_in_columns(self):
         '''
-        When we're adding nulls to categorical columns, the non-null 
+        When we're adding nulls to categorical columns, the non-null
         numerical values must be re-calulcated and re-scaled because
         Missing data (null identifier in categorical columns) can have
         vastly different weights compared to the old values. However,
@@ -268,7 +268,7 @@ class missingDataTests(unittest.TestCase):
                     "paired_columns"  : [],
                     "miss_probability": 0,
                     "original_values" : pd.DataFrame()
-                    
+
                 },
                 "B": {
                     "type"            : "categorical",
@@ -338,7 +338,7 @@ class missingDataTests(unittest.TestCase):
                     "paired_columns"  : [],
                     "miss_probability": 0.2,
                     "original_values" : pd.DataFrame()
-                    
+
                 },
                 "D": {
                     "type"            : "categorical",
@@ -472,7 +472,7 @@ class missingDataTests(unittest.TestCase):
         Adding Missing data also changes the target_sum of the continuous column
         so we need to re-scale the whole column after adding missing data either
         to it or to the categorical columns.
-        
+
         We rely on np.random to generate reasonable number of NAs with 0.5 prob,
         but that can sometimes fail so we ensure that the seed is constant.
         '''
@@ -546,7 +546,7 @@ class missingDataTests(unittest.TestCase):
 
     def test_user_linked_columns_having_missing_data(self):
         '''
-        Because user linked columns can have complex relationships, we 
+        Because user linked columns can have complex relationships, we
         need to make sure missing data is handled correctly.
         '''
 
@@ -570,13 +570,13 @@ class missingDataTests(unittest.TestCase):
             filename=test_df, fromdata_namespace=fromdata_test,
             test_spec_dict=test_dict, return_spec=False)
 
-        self.assertTrue(df.query("A == 'eggs'")["B"].isna().any())    
+        self.assertTrue(df.query("A == 'eggs'")["B"].isna().any())
 
     def test_categorical_numerical_missing_data_with_make_null_cc(self):
         '''
         Typing issues (categorical vs object) can cause bugs when we have categorical columns,
         a make_null custom constraint, a filter casting categorical column to integers (which
-        assumes object, not categorical - because you can't cast categorical to int if there 
+        assumes object, not categorical - because you can't cast categorical to int if there
         is a Missing data categorical value - without removing unused categories first) AND
         a numerical column. Commenting out the numerical column used to pass the test, and
         uncommenting it used to fail it - which is wrong.
@@ -610,8 +610,8 @@ class missingDataTests(unittest.TestCase):
 
         _, df = temp_exhibit(filename=test_df, test_spec_dict=test_dict, return_spec=False)
 
-        self.assertTrue(df.NULLED.isna().any())    
-        
+        self.assertTrue(df.NULLED.isna().any())
+
 if __name__ == "__main__" and __package__ is None:
     #overwrite __package__ builtin as per PEP 366
     __package__ = "exhibit"

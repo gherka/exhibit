@@ -65,9 +65,9 @@ class categoricalTests(unittest.TestCase):
             mock_init.return_value = None
             generatorMock = tm.CategoricalDataGenerator(Mock(), Mock())
 
-        setattr(generatorMock, "spec_dict", test_dict)
-        setattr(generatorMock, "num_rows", test_num_rows)
-        setattr(generatorMock, "rng", np.random.default_rng(seed=0))
+        generatorMock.spec_dict = test_dict
+        generatorMock.num_rows  = test_num_rows
+        generatorMock.rng       = np.random.default_rng(seed=0)
 
         result = generatorMock._generate_anon_series(test_col_name)
 
@@ -122,9 +122,9 @@ class categoricalTests(unittest.TestCase):
             mock_init.return_value = None
             generatorMock = tm.CategoricalDataGenerator(Mock(), Mock())
 
-        setattr(generatorMock, "spec_dict", test_dict)
-        setattr(generatorMock, "num_rows", test_num_rows)
-        setattr(generatorMock, "rng", np.random.default_rng(seed=0))
+        generatorMock.spec_dict = test_dict
+        generatorMock.num_rows  = test_num_rows
+        generatorMock.rng       = np.random.default_rng(seed=0)
 
         with tempfile.TemporaryDirectory() as td:
 
@@ -543,7 +543,7 @@ class categoricalTests(unittest.TestCase):
 
         # basic check to see that we get gender-specific conditions
         self.assertTrue(
-            (result.query("gender == 'M'")["condition"].isin(["A", "B", "C"]).all())
+            result.query("gender == 'M'")["condition"].isin(["A", "B", "C"]).all()
         )
 
         # main check to see if probabilities are taken into account

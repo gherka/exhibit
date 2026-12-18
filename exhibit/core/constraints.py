@@ -71,7 +71,7 @@ class ConstraintHandler:
 
         if isinstance(self.output, pd.DataFrame):
             return self.output
-        
+
         return self.input #pragma: no cover
 
     def process_basic_constraints(self, basic_constraints):
@@ -104,7 +104,7 @@ class ConstraintHandler:
         """
         Handle constraints that are specified in a more flexible way,
         allowing for targeting specific subsets of data and partitioning
-        the data to enable patterns of seasonality or category-specific 
+        the data to enable patterns of seasonality or category-specific
         outliers.
 
         Note that the order of columns specified in the partion section
@@ -124,7 +124,7 @@ class ConstraintHandler:
                         targets        : {
                             Target column : Target action,
                             }
-                    }, 
+                    },
                 }
             Same action can affect multiple columns, but each column
             can have only one action for ease of writing the YAML spec
@@ -171,7 +171,7 @@ class ConstraintHandler:
             "geo_make_regions" : {"spec_dict" : self.spec_dict},
         }
 
-        for _, constraint in custom_constraints.items():
+        for constraint in custom_constraints.values():
 
             cc_filter = constraint.get("filter", None)
             cc_partitions = constraint.get("partition", None)
@@ -186,14 +186,14 @@ class ConstraintHandler:
             #boolean condition is a FILTER so row matching it must be adjusted
             if output_df[cc_filter_mask].empty:
                 continue
-            
+
             # target_str can either be a single column or a comma separater list
             # each action_func decides how it wants to handle the targets: either
             # act on both at the same time or sequentially, one at a time.
             for target_str, action_str in cc_targets.items():
 
                 actions = [x.strip() for x in action_str.split(",")]
-                
+
                 for action in actions:
                     spec_action_kwargs = {}
                     # check if action has a argument (after $)
@@ -212,16 +212,16 @@ class ConstraintHandler:
 
                         # because the result of the action can be a different dtype compared
                         # to the original (like int to float, particularly involving NULLs)
-                        # we need to capture the resultant dtype first, and then cast the 
+                        # we need to capture the resultant dtype first, and then cast the
                         # original df to match it to avoid Pandas errors.
                         action_df = action_func(
                             output_df, cc_filter_idx, target_str,
                             cc_partitions, **_kwargs)
-                        
+
                         action_dtypes = action_df.dtypes
 
                         output_df = output_df.astype(action_dtypes)
-        
+
                         # overwrite the original DF row IDs with the adjusted ones
                         output_df.loc[cc_filter_idx] = action_df
 
@@ -239,7 +239,7 @@ class ConstraintHandler:
 
         output_df = anon_df.copy()
         clean_bc = clean_up_constraint_string(basic_constraint)
-        
+
         #only apply the adjustments to rows that DON'T already meet the constraint
         mask = get_constraint_mask(output_df, clean_bc)
 
@@ -256,7 +256,7 @@ class ConstraintHandler:
         self.independent_expression) = tokenise_basic_constraint(clean_bc)
 
         target_col = self.dependent_column.replace("__", " ")
-        
+
         #add the expression we're adjusting TO to the dataframe so that it is
         #available in all apply calls. Maybe move to its own function
         if self.independent_expression.isdigit():
@@ -292,7 +292,7 @@ class ConstraintHandler:
         )
 
         precision = self.spec_dict["columns"][target_col].get("precision", None)
-        
+
         if precision == "integer":
             output_df[target_col] = output_df[target_col].round().astype("Int64")
 
@@ -314,7 +314,7 @@ class ConstraintHandler:
             return True
         except ValueError:
             return False
-            
+
     def adjust_value_to_constraint(
                                 self,
                                 row,
@@ -331,7 +331,7 @@ class ConstraintHandler:
             values in this column will be adjusted to fit the constraint
         operator : str
             has to be one of >,<.<=,>=,==
-        
+
         Returns
         -------
         A single adjusted value
@@ -402,7 +402,7 @@ class ConstraintHandler:
             return np.ceil(result) if int_precision else result
         # only option left is constraint is x == y so we return y
         return y #pragma: no cover
-        
+
 
     def _random_value_from_interval(self, new_x_min, new_x_max, y, op, n=100):
         '''
@@ -423,7 +423,7 @@ class ConstraintHandler:
             if op(new_x, y):
                 return new_x
             return self._random_value_from_interval(new_x_min, new_x_max, y, op, n)
-    
+
         if op.__name__ == "less":
             return max(0, y - 1)
         if op.__name__ == "greater":
@@ -437,7 +437,7 @@ class ConstraintHandler:
     # Each function should also handle missing data and partitioning logic
 
     # since process_constraints doesn't know about what the action function wants to
-    # do with the target_cols - whether columns will be operated at together or in 
+    # do with the target_cols - whether columns will be operated at together or in
     # turn, whether one column will be returned or multiple (like in the case of geo
     # spatial actions returning lat / long columns - so it expects all columns at
     # filter_idx to be returned.
@@ -469,7 +469,7 @@ class ConstraintHandler:
 
         def _within_group_outliers(series):
             '''
-            Helper function to create outliers within groups - 
+            Helper function to create outliers within groups -
             every value in the new series is an outlier compared
             to the whole of the group. Watch out for NAs
 
@@ -502,7 +502,7 @@ class ConstraintHandler:
             partition_cols = [x.strip() for x in partition_cols.split(",") if x]
 
         for target_col in target_cols:
-        
+
             series = df[target_col].dropna().astype(float)
             # make sure that original filtered index reflects the non-null series
             filter_idx = series.index.intersection(filter_idx)
@@ -551,7 +551,7 @@ class ConstraintHandler:
 
         # return a new dataframe with amended target_cols, plus the unchanged rest
         new_df = pd.concat(
-            final_result + 
+            final_result +
             [df.loc[filter_idx, [x for x in df.columns if x not in target_cols]]],
             axis=1
         ).reindex(columns=df.columns)
@@ -591,7 +591,7 @@ class ConstraintHandler:
         for target_col in target_cols:
 
             if partition_cols is None:
-                
+
                 new_series = df.loc[filter_idx, target_col].sort_values(ascending=asc)
                 new_series.index = filter_idx
                 final_result.append(new_series)
@@ -610,7 +610,7 @@ class ConstraintHandler:
 
         # return a new dataframe with amended target_cols, plus the unchanged rest
         new_df = pd.concat(
-            final_result + 
+            final_result +
             [df.loc[filter_idx, [x for x in df.columns if x not in target_cols]]],
             axis=1
         ).reindex(columns=df.columns)
@@ -652,7 +652,7 @@ class ConstraintHandler:
                 return group
 
             new_group = group.where(~group.duplicated(), "").tolist()
-            
+
             return pd.Series(new_group, index=group.index, name=target_col)
 
         final_result = []
@@ -662,9 +662,9 @@ class ConstraintHandler:
             partition_cols = [x.strip() for x in partition_cols.split(",") if x]
 
         for target_col in target_cols:
-                    
+
             if partition_cols is None:
-                
+
                 filtered_series = df.loc[filter_idx, target_col]
                 result = _make_distinct_within_group(filtered_series)
                 final_result.append(result)
@@ -680,7 +680,7 @@ class ConstraintHandler:
 
         # return a new dataframe with amended target_cols, plus the unchanged rest
         new_df = pd.concat(
-            final_result + 
+            final_result +
             [df.loc[filter_idx, [x for x in df.columns if x not in target_cols]]],
             axis=1
         ).reindex(columns=df.columns)
@@ -737,13 +737,13 @@ class ConstraintHandler:
         for target_col in target_cols:
 
             if partition_cols is None:
-                
+
                 # without groupby, transform / apply will pass a single cell string
                 # instead of the series to the function.
                 repl = df.loc[filter_idx[0], target_col]
                 s = df.loc[filter_idx, target_col]
                 new_series = (
-                    _make_almost_same(s) if almost else s.transform(lambda x: repl))
+                    _make_almost_same(s) if almost else s.transform(lambda x: repl)) # noqa
                 final_result.append(new_series)
                 continue
 
@@ -758,7 +758,7 @@ class ConstraintHandler:
 
         # return a new dataframe with amended target_cols, plus the unchanged rest
         new_df = pd.concat(
-            final_result + 
+            final_result +
             [df.loc[filter_idx, [x for x in df.columns if x not in target_cols]]],
             axis=1
         ).reindex(columns=df.columns)
@@ -774,7 +774,7 @@ class ConstraintHandler:
         # at the end, if any of the target cols are in the user linked cols,
         # re-create the ulinked df
         if cascade and (set(target_cols) & set(user_linked_cols)):
-            
+
             # make sure the starting matrix has object dtype because it can have a mix
             # of values inside: dependening on what's been pre-generated
             starting_col_matrix = np.full(
@@ -791,7 +791,7 @@ class ConstraintHandler:
             non_user_linked_cols = [x for x in df.columns if x not in user_linked_cols]
 
             new_df = pd.concat(
-                [ulinked_df.set_index(new_df.index)] + 
+                [ulinked_df.set_index(new_df.index)] +
                 [df.loc[filter_idx, non_user_linked_cols]],
                 axis=1
             ).reindex(columns=df.columns)
@@ -832,7 +832,7 @@ class ConstraintHandler:
             If set to True, when all values in a sequence have equal probabilities
             and the number of values in a partition exceeds the number of requested
             rows, the sequence will restart. This is different from normal mode where
-            the combined probabilities dictate whether a sequence will reach its end. 
+            the combined probabilities dictate whether a sequence will reach its end.
 
         Returns
         -------
@@ -866,17 +866,17 @@ class ConstraintHandler:
                 )
 
                 return result
-            
+
             # special case; ignore probabilities
             if len(set(ordered_probs)) == 1:
-                
+
                 # more rows than available values
                 if (diff := n - m) > 0:
 
                     return ordered_list + [""] * diff
 
                 return ordered_list[:n]
-                
+
             while n > 0:
 
                 if pointer == 0:
@@ -896,7 +896,7 @@ class ConstraintHandler:
 
             result = sorted(unordered_result, key=ordered_list.index)
 
-            return result  
+            return result
 
         final_result = []
         target_cols = [x.strip() for x in target_str.split(",")]
@@ -916,7 +916,7 @@ class ConstraintHandler:
             ordered_probs = orig_vals["probability_vector"].tolist()
 
             if partition_cols is None:
-                
+
                 new_vals = _generate_ordered_values(
                     filter_idx, ordered_list, ordered_probs)
                 final_result.append(
@@ -936,7 +936,7 @@ class ConstraintHandler:
 
         # return a new dataframe with amended target_cols, plus the unchanged rest
         new_df = pd.concat(
-            final_result + 
+            final_result +
             [df.loc[filter_idx, [x for x in df.columns if x not in target_cols]]],
             axis=1
         ).reindex(columns=df.columns)
@@ -970,7 +970,7 @@ class ConstraintHandler:
         pd.DataFrame
             Only the filtered slice is returned
         '''
-        # dictionary with parameters for the sine function depending on the type of 
+        # dictionary with parameters for the sine function depending on the type of
         # distribution the user requests
         # the tuple is for:
         # a - amplitude, b - angular velocity (width), c - phase angle (shift)
@@ -990,7 +990,7 @@ class ConstraintHandler:
             a specific looking distribution and weights that work against it. There
             could be four directions of skew: left (mean to the left of the median),
             right (mean to the right of the median), peak and valley. All of these
-            are achieved by using sine waves with different parameters. 
+            are achieved by using sine waves with different parameters.
             '''
 
             nrows = len(group)
@@ -1007,13 +1007,13 @@ class ConstraintHandler:
             sine_vals = a * np.sin(b * x + c)
             sine_vals = sine_vals + rng.uniform(low=-0.5, high=0.5, size=nrows)
             skewed_series = pd.Series(data=sine_vals, name=skew_col)
-        
+
             scale_params = {}
 
             # remember that when creating a peak, you want to continue from previous
             # point so the distribution needs to be "lifted" up by half. Same with the
             # valley. Skew left / right have slight coefficients to make the curve look
-            # better. 
+            # better.
             scale_coefs = {
                 "sum" : {
                     "up"   : 1.5,
@@ -1035,14 +1035,14 @@ class ConstraintHandler:
                 },
             }
 
-            if dist_params_set.intersection(set(["target_sum"])):
+            if dist_params_set.intersection({"target_sum"}):
                 scale_params["target_sum"] = group.sum() * scale_coefs["sum"][direction]
-                        
-            elif dist_params_set.intersection(set(["target_min", "target_max"])):
+
+            elif dist_params_set.intersection({"target_min", "target_max"}):
                 scale_params["target_min"] = group.min() * scale_coefs["min"][direction]
                 scale_params["target_max"] = group.max() * scale_coefs["max"][direction]
 
-            elif dist_params_set.intersection(set(["target_mean", "target_std"])):
+            elif dist_params_set.intersection({"target_mean", "target_std"}):
                 scale_params["target_mean"] = group.mean()
                 scale_params["target_std"] = group.std() * 2
 
@@ -1061,7 +1061,7 @@ class ConstraintHandler:
 
             skewed_series = pd.Series(
                 data=skewed_result, index=group.index, name=skew_col)
-            
+
             return skewed_series
 
         target_cols = [x.strip() for x in target_str.split(",")]
@@ -1071,24 +1071,24 @@ class ConstraintHandler:
 
         if partition_cols is not None:
             partition_cols = [x.strip() for x in partition_cols.split(",") if x]
-        
+
         sort_col = target_cols[0]
         skew_col = target_cols[1]
-        
+
         rng = self.spec_dict["_rng"]
         col_data = self.spec_dict["columns"][skew_col]
         precision = col_data.get("precision", "integer")
         dist_params_set = set(col_data["distribution_parameters"].keys())
 
         if partition_cols is None:
-            
+
             series = df.loc[filter_idx, skew_col]
             sorted_series = df.loc[filter_idx, sort_col].sort_values()
             skewed_series = _make_skewed_series(series)
             sorted_series.index = skewed_series.index
 
             new_df = pd.concat(
-                [skewed_series, sorted_series] + 
+                [skewed_series, sorted_series] +
                 [df.loc[filter_idx, [x for x in df.columns if x not in target_cols]]],
                 axis=1
             ).reindex(columns=df.columns)
@@ -1104,24 +1104,24 @@ class ConstraintHandler:
         sorted_series = (df
                 .loc[filter_idx]
                 .groupby(partition_cols, observed=True)[sort_col]
-                .transform(sorted)  
+                .transform(sorted)
             )
 
         new_df = pd.concat(
-            [skewed_series, sorted_series] + 
+            [skewed_series, sorted_series] +
             [df.loc[filter_idx, [x for x in df.columns if x not in target_cols]]],
             axis=1
         ).reindex(columns=df.columns)
 
-        return new_df        
+        return new_df
 
     def shift_distribution(
         self, df, filter_idx, target_str, partition_cols=None, right=True):
         '''
-        Shift the distribution of the filtered data slice. For numerical values this 
-        means shifting up would use upper quartile of the pre-custom action data as 
+        Shift the distribution of the filtered data slice. For numerical values this
+        means shifting up would use upper quartile of the pre-custom action data as
         new mean and apply a beta distribution meaning higher values are more likely.
-        
+
         For categorical values, shifting distribution up means further up in the natural
         sort order, i.e. given values "1", "20", "3" with equal probabilities, this
         custom action will make 20 much more likely.
@@ -1180,17 +1180,17 @@ class ConstraintHandler:
                     data = np.where(
                         data < data.mean(),
                         data + mean_diff * 2,
-                        data - mean_diff * 2 
+                        data - mean_diff * 2
                     )
-                
+
                 new_series = pd.Series(
                     data=data,
                     index=target_series.index,
                     name=target_series.name
                 )
-                
+
                 # rescale the shifted distribution using custom distribution parameters
-                # to avoid compression of values at the lower/upper end, e.g. if 
+                # to avoid compression of values at the lower/upper end, e.g. if
                 # increasing the frequency of high values, these will be forced to the
                 # lower bound if the scaling is min/max. Given that at this point, the
                 # column is already scaled, we can use its statistics to ensure adding
@@ -1211,7 +1211,7 @@ class ConstraintHandler:
 
                 final_result.append(final_series)
                 continue
-            
+
             # category, object, timeseries converted to strings etc.
             # typically, values that are useful targets of this custom action
             # will be named in a sortable way (age, ratings)
@@ -1220,7 +1220,7 @@ class ConstraintHandler:
                 target_series = df.loc[filter_idx, target_col]
                 u = sorted(target_series.unique().astype(str), key=natural_key)
                 a, b = 4, 1
-                
+
                 # if shifting left, the beta pdf distribution is mirrored
                 if not right: # pragma: no cover
                     a, b = 1, 4
@@ -1241,10 +1241,10 @@ class ConstraintHandler:
 
                 final_result.append(new_series)
                 continue
-        
+
         # return the DF, matching the dtypes of the original (relevant for dates)
         new_df = pd.concat(
-            final_result + 
+            final_result +
             [df.loc[filter_idx, [x for x in df.columns if x not in target_cols]]],
             axis=1
         ).reindex(columns=df.columns).astype(df.dtypes)
@@ -1286,7 +1286,7 @@ class ConstraintHandler:
 
         # return a new dataframe with amended target_cols, plus the unchanged rest
         new_df = pd.concat(
-            final_result + 
+            final_result +
             [df.loc[filter_idx, [x for x in df.columns if x not in target_cols]]],
             axis=1
         ).reindex(columns=df.columns)
@@ -1351,7 +1351,7 @@ def find_basic_constraint_columns(df):
                     f"{col_A_name} {op_name} {col_B_name}"
                 )
                 break
-            
+
     return output
 
 def clean_up_constraint_string(raw_string):
@@ -1367,17 +1367,17 @@ def clean_up_constraint_string(raw_string):
     not forgetting to rename the dataframe columns with a __ instead of a whitespace
     '''
 
-    # index is always available when doing df.eval or df.query 
+    # index is always available when doing df.eval or df.query
     # and returns a boolean array of True values for each row
     if raw_string is None:
         return "index == index"
-    
+
     column_names = re.findall(r"~.*?~", raw_string)
     repl_dict = {"~": "", " ": "__"}
     clean_string = raw_string
 
     for col_name in column_names:
-        
+
         clean_col_name = re.sub(
             "|".join(repl_dict.keys()),
             lambda x: repl_dict[x.group()],
@@ -1405,7 +1405,7 @@ def get_constraint_mask(df, clean_string):
 
         target_col = clean_string.replace(freq_string, "").strip()
         rng = np.random.default_rng(seed=0)
-   
+
         _df = df.rename(lambda x: x.replace(" ", "__"), axis="columns")
 
         # using frequency counts = one probability per frequency (high intervals)
@@ -1430,7 +1430,7 @@ def get_constraint_mask(df, clean_string):
                 continue
             # others (via smoothing), have a progressively reduced probability; try
             # 25 times to draw, but if either we run out values or fail to draw,
-            # move to the next frequency. Expectation is that it takes 25 trials to 
+            # move to the next frequency. Expectation is that it takes 25 trials to
             # first success with probability 5%. In practice, this will vary a lot.
             while miss < 25:
                 draw = rng.random() < p
@@ -1446,7 +1446,7 @@ def get_constraint_mask(df, clean_string):
 
         mask = _df[target_col].isin(idx)
         return mask
-        
+
     try:
         mask = (df
                 .rename(lambda x: x.replace(" ", "__"), axis="columns")
@@ -1463,12 +1463,12 @@ def tokenise_basic_constraint(constraint):
     x:  dependent column name that will be adjusted,
     op: operator to test x against y
     y:  independent condition which can either be a combination of
-        columns or a scalar value 
+        columns or a scalar value
 
     Returns
     -------
     A mamed tuple with tokens
-    
+
     The format of the constraint is checked as part of validation,
     earlier in the process.
     '''
@@ -1487,18 +1487,18 @@ def _get_probabilities_by_frequency(f, target_f="high"):
     '''
     Assign new binary probabilities (include / not include) to row frequencies,
     depending on the required direction target_f.
-    
+
     Parameters
     ----------
     f             : np.ndarray or Sequence
         a sequence of row frequencies sorted large to small
     target_f      : str
         preferred direction, either high or low.
-        
+
         If high, then high frequencies will be assigned a higher probability. Upper
         quartile and above is guaranteed to be classed as "high" and frequecies below
         that are assigned probabilities based on a beta distribution.
-        
+
         If low, then low frequencies will be assigned a higher probability. Lower
         quartile and below is guaranteed to be classed as "low" and frequencies above
         that are assigned probabilities based on a beta distribution.
@@ -1506,7 +1506,7 @@ def _get_probabilities_by_frequency(f, target_f="high"):
     Returns
     -------
     np.array
-        Probabilities are returned in the order of frequencies when the latter are 
+        Probabilities are returned in the order of frequencies when the latter are
         sorted largest to smallest. This is so that the returned array could be used
         alongside unique values from value_counts().
     '''
@@ -1518,7 +1518,7 @@ def _get_probabilities_by_frequency(f, target_f="high"):
 
         # to cover situations like 1,2,3,4,20 and 3 being the median
         uq = np.quantile(np.array(range(1, f.max() + 1)), 0.75)
-        
+
         # frequencies below the upper quartile have vastly reduced (but non-zero) probs
         a, b = 5, 0.99
         new_min = 0.001
@@ -1526,7 +1526,7 @@ def _get_probabilities_by_frequency(f, target_f="high"):
         beta_f = np.insert(f[f < uq].astype(float), 0, uq)
 
         scaled_f = (
-            ((beta_f - beta_f.min()) * (new_max - new_min)) / 
+            ((beta_f - beta_f.min()) * (new_max - new_min)) /
             (beta_f.max() - beta_f.min())
             ) + new_min
 
@@ -1536,22 +1536,22 @@ def _get_probabilities_by_frequency(f, target_f="high"):
         beta_probs = (beta_probs / beta_probs.sum())[1:]
         # make sure the beta_probs is the same length as f (prepend with zeroes)
         beta_probs = np.pad(beta_probs, pad_width=(len(f[f >= uq]), 0), mode="constant")
-        
+
         probs = np.where(f >= uq, 1, beta_probs)
 
-    if target_f == "low":
+    elif target_f == "low":
 
         # sort the array ascending
         f = np.sort(f)
 
         # to cover situations like 1,2,3,4,20 and 3 being the median
         lq = np.quantile(np.array(range(1, f.max() + 1)), 0.25)
-        
+
         # frequencies above the lower quartile have vastly reduced (but non-zero) probs
         a, b = 0.99, 5
         new_min = 0.001
         new_max = 0.999
-        
+
         beta_f = np.insert(f[f > lq].astype(float), 0, lq)
 
         scaled_f = (
@@ -1565,10 +1565,15 @@ def _get_probabilities_by_frequency(f, target_f="high"):
         beta_probs = (beta_probs / beta_probs.sum())[1:]
         # make sure the beta_probs is the same length as f (prepend with zeroes)
         beta_probs = np.pad(beta_probs, pad_width=(len(f[f <= lq]), 0), mode="constant")
-        
+
         probs = np.where(f < lq, 1, beta_probs)
 
         # reverse the probabilities to match the initial frequencies order
         probs = probs[::-1]
+
+    else: # pragma: no cover
+        raise ValueError(
+            f"target_f ({target_f}) not recognised. Supported values are 'high' or 'low'."
+        )
 
     return probs

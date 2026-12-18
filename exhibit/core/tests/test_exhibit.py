@@ -218,7 +218,7 @@ class exhibitTests(unittest.TestCase):
             "verbose"        : True,
         }
 
-        self.assertRaises(Exception, tm.Exhibit, **args)
+        self.assertRaises(RuntimeError, tm.Exhibit, **args)
 
     def test_uuid_columns_are_never_duplicated_in_other_column_types(self):
         '''
