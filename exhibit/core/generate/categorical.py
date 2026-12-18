@@ -658,8 +658,10 @@ class CategoricalDataGenerator:
         except KeyError:
             pass
 
-        groups = sql_df.groupby(join_columns)
-        for i, group in groups:
+        # grouped returns group key plus DataFrame containing all rows belonging to that group
+        # the group key is a tuple in both 3.x and 4.x Pandas so i[0] is future-proof
+        grouped = sql_df.groupby(join_columns)
+        for i, group in grouped:
 
             total_count = len(group)
             proba_arr = (group
@@ -683,6 +685,14 @@ class CategoricalDataGenerator:
             probas[i[0]] = (a, p)
 
         # take the data generated so far and generate appropriate values based on key
+        # groups is a dictionary mapping group keys to row index labels
+        # in Pandas 3.x group key on single element join_columns ["a"] is "a"
+        # in Pandas 4.x it will change to ("a", ) making it consistent with grouped
+
+        # if working with only a single join column, change join_columns from a list
+        # to a scalar to avoid future Pandas treating group keys as single element tuples
+        join_columns = join_columns[0] if len(join_columns) == 1 else join_columns
+
         groups = existing_data.groupby(join_columns).groups
         temp_result = []
 

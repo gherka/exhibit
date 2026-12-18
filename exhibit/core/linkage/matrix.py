@@ -163,7 +163,7 @@ def generate_user_linked_anon_df(
 
     if starting_col_matrix is not None:
         starting_col_matrix = (
-            pd.DataFrame(starting_col_matrix).infer_objects(copy=False)
+            pd.DataFrame(starting_col_matrix).infer_objects()
             .fillna(MISSING_DATA_STR)
             .map(lambda x: rev_label_lookup.get(x, x)).values.astype(np.int16)
         )
