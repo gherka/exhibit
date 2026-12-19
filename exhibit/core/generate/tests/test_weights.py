@@ -21,7 +21,7 @@ class weightsTests(unittest.TestCase):
     '''
     Doc string
     '''
-    
+
     @classmethod
     def setUpClass(cls):
         '''
@@ -29,13 +29,13 @@ class weightsTests(unittest.TestCase):
         '''
 
         cls._temp_tables = []
-    
+
     @classmethod
     def tearDownClass(cls):
         '''
         Clean up local exhibit.db from temp tables
         '''
-        
+
         db_util.drop_tables(cls._temp_tables)
 
     def test_target_columns_for_weights_table(self):
@@ -44,7 +44,7 @@ class weightsTests(unittest.TestCase):
 
         This function drops paired and time columns
         '''
-        
+
         test_spec = {"metadata": {}, "columns":{}, "constraints": {}}
         test_spec["metadata"]["categorical_columns"] = list("ABC")
 
@@ -67,7 +67,7 @@ class weightsTests(unittest.TestCase):
             "anonymising_set": "random",
             "type"           : "time",
             "original_values": []}
-  
+
         expected = set("AC")
         result = tm.target_columns_for_weights_table(test_spec)
 
@@ -121,10 +121,34 @@ class weightsTests(unittest.TestCase):
 
         result_md = test_wt[("NumC", "CatC", MISSING_DATA_STR)]["weights"].weight
         result_col = test_wt[("NumC", "CatC", "A")]["weights"].weight
-        
+
         self.assertEqual(result_md, 0.2)
         self.assertEqual(result_col, 0.2)
-        
+
+    def test_target_columns_for_weights_table_keeps_custom_functions(self):
+        '''
+        Columns generated with custom functions are kept as they can't be
+        identified as regex columns by looking at their anonymising_set.
+        #TODO: THIS IS LIKELY A BUG
+        '''
+
+        test_spec = {"metadata": {}, "columns":{}, "constraints": {}}
+        test_spec["metadata"]["categorical_columns"] = list("AB")
+
+        test_spec["columns"]["A"] = {
+            "anonymising_set": lambda x: x,
+            "type"           : "categorical",
+            "original_values": "Custom function"}
+
+        test_spec["columns"]["B"] = {
+            "anonymising_set": "regex=[A-C]{3}",
+            "type"           : "categorical",
+            "original_values": "Regex"}
+
+        result = tm.target_columns_for_weights_table(test_spec)
+
+        self.assertEqual(result, {"A"})
+
     def test_weights_for_single_column_with_original_values(self):
         '''
         Doc string
@@ -132,7 +156,7 @@ class weightsTests(unittest.TestCase):
 
         values = pd.DataFrame(data={
             "CatC": list("ABCDE") + [MISSING_DATA_STR],
-            "NumC": [0.05, 0.2, 0.35, 0.2, 0.2, 0.0] 
+            "NumC": [0.05, 0.2, 0.35, 0.2, 0.2, 0.0]
         })
 
         test_dict = {
@@ -160,7 +184,7 @@ class weightsTests(unittest.TestCase):
 
         result_md = test_wt[("NumC", "CatC", MISSING_DATA_STR)]["weights"].weight
         result_col = test_wt[("NumC", "CatC", "A")]["weights"].weight
-        
+
         self.assertEqual(result_md, 0.0)
         self.assertEqual(result_col, 0.05)
 
@@ -218,7 +242,7 @@ class weightsTests(unittest.TestCase):
 
         test_cols = ["LinkCat1", "LinkCat2"]
         test_wt = tm.generate_weights_table(test_dict, test_cols)
-        
+
         self.assertEqual(
             test_wt[("NumC", "LinkCat1", MISSING_DATA_STR)]["weights"].weight, 0.0)
         self.assertEqual(

@@ -261,7 +261,7 @@ class newValidator:
                 include_paired=False):
             # ignore anonymising_sets that have custom functions
             if callable(v):
-                return True
+                continue
 
             if v.split(".")[0] in self.fixed_sql_sets:
                 col_uniques = spec_dict["columns"][c]["uniques"]

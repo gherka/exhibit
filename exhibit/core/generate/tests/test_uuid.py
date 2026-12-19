@@ -115,6 +115,20 @@ class uuidTests(unittest.TestCase):
 
         self.assertEqual(len(set(result)), expected)
 
+    def test_all_null_uuid_column(self):
+        '''
+        A UUID column that was empty in the source data has no frequencies to
+        reproduce and is generated as an all-null column.
+        '''
+
+        freq_df = pd.DataFrame(columns=["frequency", "probability_vector"])
+
+        result = tm.generate_uuid_column("id", 5, 0, freq_df, 0)
+
+        self.assertEqual(len(result), 5)
+        self.assertEqual(result.name, "id")
+        self.assertTrue(result.isna().all())
+
 if __name__ == "__main__" and __package__ is None:
     #overwrite __package__ builtin as per PEP 366
     __package__ = "exhibit"

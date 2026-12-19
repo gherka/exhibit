@@ -12,7 +12,8 @@ from numpy.testing import assert_array_equal
 
 # Exhibit imports
 from exhibit.db import db_util
-from exhibit.core.sql import query_exhibit_database
+from exhibit.core.constants import MISSING_DATA_STR
+from exhibit.core.sql import create_temp_table, query_exhibit_database
 from exhibit.core.tests.test_reference import temp_exhibit
 
 # Module under test
@@ -330,6 +331,41 @@ class exhibitTests(unittest.TestCase):
 
         # the probability varies a lot from GGC (high) to Scotland (low)
         self.assertGreater(temp_df.hb_name.value_counts().std(), 350)
+
+    def test_build_new_lookups_from_db_without_probabilities(self):
+        '''
+        Original values stored in the DB don't have to come with a probability_vector;
+        when they don't, all values are equally likely except for missing data which
+        gets its probability from the spec.
+        '''
+
+        create_temp_table(
+            table_name="temp_1234_C1",
+            col_names=["C1"],
+            data=[("B",), ("A",), (MISSING_DATA_STR,)]
+        )
+        self._temp_tables.append("temp_1234_C1")
+
+        spec_dict = {
+            "metadata" : {"id" : "1234"},
+            "columns"  : {
+                "C1" : {
+                    "original_values" : "See DB table: temp_1234_C1",
+                    "miss_probability" : 0.2
+                }
+            }
+        }
+
+        original_lookup = {"C1__0": 0, "C1__1": 1, "C1__2": 2}
+
+        label_lookup, proba_lookup = tm.build_new_lookups(
+            spec_dict, ["C1"], original_lookup)
+
+        # values are sorted, with missing data last
+        self.assertDictEqual(label_lookup, {0: "A", 1: "B", 2: MISSING_DATA_STR})
+        # 1 / 1 / 0.2 normalised to sum up to 1
+        self.assertListEqual(
+            [round(p, 4) for p in proba_lookup.values()], [0.4545, 0.4545, 0.0909])
 
 if __name__ == "__main__" and __package__ is None:
     #overwrite __package__ builtin as per PEP 366

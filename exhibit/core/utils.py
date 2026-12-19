@@ -7,7 +7,7 @@ from os.path import abspath, dirname, join, exists
 from pathlib import Path
 from functools import reduce
 from operator import mul
-from collections import namedtuple, Counter
+from collections import namedtuple
 
 import hashlib
 import re
@@ -588,29 +588,6 @@ def calculate_miss_proba(series):
     result = float(series.isna().mean())
 
     return result
-
-def calculate_uuid_frequency_distribution(series):
-    '''
-    Calculates the frequency-of-frequencies distribution for target_col: how many
-    times each value in target_col repeats, and the probability of each
-    repeat-count occurring. E.g. for "ABCDEE", the value counts are
-    {A: 1, B: 1, C: 1, D: 1, E: 2}, so a repeat-count of 1 occurs 4 times and
-    a repeat-count of 2 occurs once - giving frequency 1 a probability of 0.8
-    and frequency 2 a probability of 0.2.
-
-    Returns a DataFrame with columns ["frequency", "count", "pct"] sorted by frequency.
-    '''
-
-    counts = Counter(series.value_counts())
-
-    freq_df = pd.DataFrame(
-        list(counts.items()),
-        columns=["frequency", "count"]
-    ).sort_values("frequency")
-
-    freq_df.loc[:, "pct"] = freq_df["count"] / freq_df["count"].sum()
-
-    return freq_df
 
 def calculate_df_hash(df):
     '''

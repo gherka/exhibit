@@ -175,6 +175,76 @@ class utilsTests(unittest.TestCase):
 
         self.assertRaises(ValueError, temp_exhibit, fromdata_namespace=fromdata_test)  
 
+    def test_normalise_column_data(self):
+        '''
+        Column data can be a Series, a plain list or a list of 1-element tuples, like
+        the rows returned from a database query; whitespace-only values become missing.
+        '''
+
+        cases = [
+            ("series",       pd.Series(["a", " ", "b"]),    ["a", pd.NA, "b"]),
+            ("list",         ["a", "", "b"],                ["a", pd.NA, "b"]),
+            ("tuples",       [("a",), ("b",)],              ["a", "b"]),
+            ("empty list",   [],                            []),
+        ]
+
+        for name, data, expected in cases:
+            with self.subTest(name):
+                result = tm.normalise_column_data(data)
+
+                self.assertIsInstance(result, pd.Series)
+                self.assertEqual(len(result), len(expected))
+                self.assertListEqual(
+                    result.isna().tolist(), [x is pd.NA for x in expected])
+
+        with self.subTest("tuples of wrong length"):
+            with self.assertRaisesRegex(ValueError, "1-element tuples"):
+                tm.normalise_column_data([("a", "b"), ("c",)])
+
+    def test_normalise_tabular_data(self):
+        '''
+        Tabular data can be a DataFrame or a dictionary with a header and rows, or
+        with columns and data; whitespace-only values become missing.
+        '''
+
+        expected = pd.DataFrame({"A": ["x", pd.NA], "B": [1, 2]})
+
+        cases = [
+            ("dataframe",   pd.DataFrame({"A": ["x", " "], "B": [1, 2]})),
+            ("header/rows", {"header": ["A", "B"], "rows": [["x", 1], ["", 2]]}),
+            ("columns/data", {"columns": ["A", "B"], "data": [["x", 1], [" ", 2]]}),
+        ]
+
+        for name, data in cases:
+            with self.subTest(name):
+                result = tm.normalise_tabular_data(data)
+
+                self.assertListEqual(result.columns.tolist(), ["A", "B"])
+                self.assertListEqual(
+                    result.isna().to_numpy().tolist(), expected.isna().to_numpy().tolist())
+
+    def test_normalise_tabular_data_errors(self):
+        '''
+        Invalid dictionary inputs raise errors that say what the expected input is.
+        '''
+
+        cases = [
+            ("unknown form",
+                {"cols": ["A"], "values": [[1]]},
+                "must be either of the form"),
+            ("no columns",
+                {"header": [], "rows": []},
+                r"Invalid \{'header': \[...\], 'rows': \[...\]\} input: Column names"),
+            ("wrong row length",
+                {"columns": ["A", "B"], "data": [[1, 2], [3]]},
+                r"Invalid \{'columns'.*Row 1 has 1 entries, expected 2"),
+        ]
+
+        for name, data, message in cases:
+            with self.subTest(name):
+                with self.assertRaisesRegex(ValueError, message):
+                    tm.normalise_tabular_data(data)
+
 if __name__ == "__main__" and __package__ is None:
     #overwrite __package__ builtin as per PEP 366
     __package__ = "exhibit"

@@ -7,7 +7,6 @@ from collections import namedtuple
 
 # External library imports
 import pandas as pd
-import numpy as np
 
 # Exhibit import
 from ..constants import MISSING_DATA_STR
@@ -339,19 +338,3 @@ def _generate_weights_dataframe_from_sql(cat_col, spec_dict, num_cols):
         ws_df[num_col] = 1 / val_count
 
     return ws_df
-
-def _weights_transform(x, weights):
-    '''
-    Transform weights values, including zeroes and NaNs, to
-    be betweeen 0.001 and 1.
-
-    Vectorise this function!
-    '''
-
-    if x == 0:
-        return 0
-
-    if np.isnan(x): # pragma: no cover
-        return np.nan
-
-    return max(0.001, round(x / weights.sum(), 3))

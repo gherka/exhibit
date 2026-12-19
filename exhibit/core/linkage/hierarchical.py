@@ -391,7 +391,8 @@ def _build_paired_values(df, pairs):
     result = {col: {"paired_values": None, "parent": None} for col in df.columns}
 
     for parent, *children in pairs:
-        if not children:
+        # guard only reachable if caller broke the contract
+        if not children: #pragma: no cover
             continue
 
         grouped = df.groupby(parent, observed=True)[children]   # null parents are skipped

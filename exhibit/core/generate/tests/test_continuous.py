@@ -53,10 +53,10 @@ class continuousTests(unittest.TestCase):
         Check the basic scenario, and also the edge case of
         when it's not possible to get to target_sum
         '''
-        
+
         #series sums up to 75.06
         test_series = pd.Series([1.15, 20.9, 2.22, 4.31, 15.01, 1.02, 30.45])
-        
+
         t1 = tm._conditional_rounding(test_series, 70).sum()
         e1 = 70
 
@@ -77,7 +77,7 @@ class continuousTests(unittest.TestCase):
         '''
         Distribution generation works by shifting the mean
         of the normal distribution probability function depending
-        on the weights of each value in each of the columns 
+        on the weights of each value in each of the columns
         present in any given row of the anonymised dataset.
         '''
 
@@ -193,11 +193,35 @@ class continuousTests(unittest.TestCase):
 
         self.assertTrue(math.isclose(result.sum(), target_sum, abs_tol=0.1))
 
+    def test_normal_distribution_values_missing_from_weights_table_have_no_weight(self):
+        '''
+        A value without an entry in the weights table, like any value of a regex
+        column, shifts the mean by nothing, as if its weight equalled the equal
+        weight. This is the same as drawing with no weights table at all.
+        '''
+
+        Weights = namedtuple("Weights", ["weight", "equal_weight"])
+
+        wt = {("num", "cat", "A"): {"weights": Weights(0.6, 0.3)}}
+        rng = np.random.default_rng(seed=0)
+
+        # zero std means the draw is exactly the weighted mean
+        kwargs = {"target_mean": 10, "target_std": 0}
+
+        weighted = tm._draw_from_normal_distribution({"cat": "A"}, wt, "num", rng, **kwargs)
+        unlisted = tm._draw_from_normal_distribution({"cat": "ZZZ"}, wt, "num", rng, **kwargs)
+        no_table = tm._draw_from_normal_distribution({"cat": "A"}, {}, "num", rng, **kwargs)
+
+        # weight is twice the equal weight so the mean doubles
+        self.assertEqual(weighted, 20)
+        self.assertEqual(unlisted, 10)
+        self.assertEqual(no_table, 10)
+
     def test_skewed_normal_distribution_generation(self):
         '''
         Distribution generation works by shifting the mean
         of the normal distribution probability function depending
-        on the weights of each value in each of the columns 
+        on the weights of each value in each of the columns
         present in any given row of the anonymised dataset.
         '''
 
@@ -444,7 +468,7 @@ class continuousTests(unittest.TestCase):
             target_cols=target_cols,
             wt=wt
         )
-    
+
         test_df["Nums"] = result
 
         a = test_df[test_df["C1"] == "A"]["Nums"].sum()
@@ -466,7 +490,7 @@ class continuousTests(unittest.TestCase):
             [1, 2, 4, 8, 16, 4, 1],
             name="test"
         )
-            
+
         test_min = 10
         test_max = 100
         precision = "float"
@@ -495,7 +519,7 @@ class continuousTests(unittest.TestCase):
         Scaling to min-max values should respect user choice regarding
         precision of the column in the same way as scaling to target_sum
 
-        The scales of transformed values aren't the same as the originals, 
+        The scales of transformed values aren't the same as the originals,
         but the ratios hold (just with a different interval) so whereas in
         the original 4 is twice as big as 2, in the transformed, 28 has double
         the interval (15/91 * 6) than 16. Only convert to Int64 at the end!
@@ -505,7 +529,7 @@ class continuousTests(unittest.TestCase):
             [1, 2, 4, 8, 16, 4, 1, np.nan],
             name="test"
         )
-            
+
         test_min = 10
         test_max = 100
         precision = "integer"
@@ -526,7 +550,7 @@ class continuousTests(unittest.TestCase):
         '''
 
         test_series = pd.Series(np.random.normal(loc=10, scale=1, size=1_000))
-            
+
         test_max = 1000
         test_min = -200
         precision = "integer"
@@ -550,7 +574,7 @@ class continuousTests(unittest.TestCase):
             np.random.normal(loc=10, scale=1, size=1_000),
             name="test"
         )
-            
+
         test_mean = -20
         test_std = 5
         precision = "float"
@@ -573,7 +597,7 @@ class continuousTests(unittest.TestCase):
             np.random.normal(loc=10, scale=1, size=1_000),
             name="test"
         )
-            
+
         test_sum=500
         precision = "integer"
 
@@ -587,7 +611,7 @@ class continuousTests(unittest.TestCase):
         '''
         Sometimes, you can end up with a spec that will try to scale
         a Series with a single value to between target_min and target_max.
-        This will ordinarily throw an error, so rather than do the scaling, 
+        This will ordinarily throw an error, so rather than do the scaling,
         we're setting the Series values to the min or the max, depending what's
         available.
         '''
@@ -642,7 +666,7 @@ class continuousTests(unittest.TestCase):
             target_cols=target_cols,
             wt=wt
         )
-    
+
         test_df["Nums"] = result
 
         self.assertTrue(all(test_df["Nums"] == test_min))

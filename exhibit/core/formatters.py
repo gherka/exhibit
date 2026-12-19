@@ -19,40 +19,6 @@ class FormattedList(list):
     '''
 
 
-def format_header(dataframe, series_name, prefix=None):
-    '''
-    Function to pad the header values based on the length
-    of the header column's values
-
-    Applies only to categorical columns with original_values
-
-    Parameters
-    ----------
-    dataframe : pd.DataFrame
-        source dataframe
-    series_name : str
-        Name of the series whose header we're formatting
-    prefix : str
-        Prefix to use to identify paired columns
-
-    Returns
-    -------
-    Formatted string value of series_name
-    '''
-
-    series = dataframe[series_name].map(str).unique()
-
-    if prefix:
-        series_name = prefix + series_name
-
-    longest = max(
-        len(MISSING_DATA_STR),
-        len(series_name),
-        len(max(series, key=len))
-    )
-
-    return series_name.ljust(longest)
-
 def _floor_for_display(x):
     '''
     Values are shown to 3 decimal places so anything below 0.001 would be displayed as

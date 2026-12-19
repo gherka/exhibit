@@ -1107,6 +1107,46 @@ class constraintsTests(unittest.TestCase):
 
         self.assertListEqual(expected, result)
 
+    def test_custom_constraints_sequence_ignores_missing_data(self):
+        '''
+        Missing data is the last value in original_values, but it isn't part of
+        the sequence that the column follows.
+        '''
+
+        test_dict = {
+
+            "_rng" : np.random.default_rng(seed=0),
+            "columns" : {
+                "A" : {
+                    "uniques" : 3,
+                    "original_values" : pd.DataFrame(data={
+                        "A": list("ABC") + [MISSING_DATA_STR],
+                        "probability_vector": [0.25, 0.25, 0.25, 0.25]
+                        })
+                },
+            },
+            "constraints" : {
+                "custom_constraints": {
+                    "cc1" : {
+                        "partition" : "B",
+                        "targets" : {
+                            "A" : "generate_as_repeating_sequence",
+                        }
+                    }
+                }
+            },
+        }
+
+        test_data = pd.DataFrame(data={
+            "A" : list("ABBAC"),
+            "B" : ["p1"] * 5
+        })
+
+        test_gen = tm.ConstraintHandler(test_dict, test_data)
+        anon_df = test_gen.process_constraints()
+
+        self.assertListEqual(anon_df["A"].tolist(), list("ABCAB"))
+
     def test_custom_constraints_one_targets_multiple_actions(self):
         '''
         Users should be able to apply multiple actions (comma separated) to the target

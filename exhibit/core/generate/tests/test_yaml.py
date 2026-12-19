@@ -57,10 +57,24 @@ class TestYAML(unittest.TestCase):
 
         return re.sub(pattern, r"\g<1>1", yml)
 
-    def _generate(self, df, anon_set=None, null_col=None, inline_limit=50):
+    @staticmethod
+    def _set_column_key(yml, col, key, value):
+        """
+        Return the YAML with key set to value for the given column col. The key has to be
+        in the column's section already. Same approach as _null_column above.
+        """
+
+        pattern = rf"(\n  {col}:\n(?:    .*\n)*?    {key}: ).*"
+
+        return re.sub(pattern, rf"\g<1>{value}", yml)
+
+    def _generate(self, df, anon_set=None, null_col=None, inline_limit=50, edit=None):
         """
         Generate a spec from df, edit its YAML and generate data from the result.
         Returns None if the edited spec fails validation.
+
+        edit is for any other change a user might make: a function that takes
+        the YAML string and returns the edited YAML string.
         """
 
         with tempfile.TemporaryDirectory() as td:
@@ -84,6 +98,9 @@ class TestYAML(unittest.TestCase):
 
             if null_col:
                 yml = self._null_column(yml, null_col)
+
+            if edit:
+                yml = edit(yml)
 
             spec_path.write_text(yml)
 
@@ -183,6 +200,85 @@ class TestYAML(unittest.TestCase):
 
         birds = query_exhibit_database("birds")
         self.assertTrue(result["flag"].isin(birds["common_name"]).all())
+
+    def test_cross_join_generates_every_combination(self):
+        """
+        Columns with cross_join_all_unique_values get every one of their values in
+        combination with every other cross-joined column. This works for a single
+        column, a parent column that brings its paired columns along and a column
+        that is empty in the source data, which stays null, even when every
+        categorical column in the spec is cross-joined.
+
+        KNOWN TO FAIL: nothing is left to concatenate with the cross-joined columns
+        and generation stops with "No objects to concatenate".
+        """
+
+        codes = ["v1", "v2", "v3", "v4"] * 25
+        df = pd.DataFrame({
+            "empty" : pd.Series([None] * 100, dtype=object),
+            # unrelated to the pair, otherwise the columns become a linked group
+            "flag"  : ["x"] * 4 + ["y"] * 4 + ["x"] * 4 + ["y"] * 4 + ["x"] * 84,
+            "other" : ["p", "q", "r"] * 33 + ["p"],
+            # the longer values make "label" the parent of the pair
+            "label" : ["long-" + c for c in codes],
+            "code"  : codes,
+            "num"   : range(1, 101),
+        })
+
+        def cross_join(yml):
+            for col in ["empty", "flag", "other", "label"]:
+                yml = self._set_column_key(
+                    yml, col, "cross_join_all_unique_values", "true")
+            return yml
+
+        result = self._generate(df, edit=cross_join)
+
+        self.assertTrue(result["empty"].isna().all())
+
+        combinations = result[["flag", "other", "label", "code"]].drop_duplicates()
+        self.assertEqual(len(combinations), 2 * 3 * 4)
+
+        # paired columns follow their parent in the cross join
+        self.assertTrue((result["code"] == result["label"].str.replace("long-", "")).all())
+
+    def test_linked_columns_keep_the_source_combinations(self):
+        """
+        Linked columns only ever appear in combinations found in the source data, if
+        they use random values, or in the DB set, if they draw values from one, either
+        in the table.column notation (mountains.range) or with the table name only.
+        Paired columns follow their parent throughout.
+        """
+
+        codes = ["v1", "v2", "v3", "v4"] * 25
+        df = pd.DataFrame({
+            "board" : ["A", "A", "B", "B"] * 25,
+            # the longer values make "label" the parent of the pair
+            "label" : ["long-" + c for c in codes],
+            "code"  : codes,
+            "num"   : range(1, 101),
+        })
+
+        def dotted_sets(yml):
+            yml = self._set_column_key(yml, "board", "anonymising_set", "mountains.range")
+            return self._set_column_key(yml, "label", "anonymising_set", "mountains.peak")
+
+        mountains = query_exhibit_database("mountains")
+        db_pairs = set(zip(mountains["range"], mountains["peak"]))
+        source_pairs = set(zip(df["board"], df["label"]))
+
+        cases = {
+            "random" : ({}, source_pairs),
+            "dotted" : ({"edit": dotted_sets}, db_pairs),
+        }
+
+        for name, (kwargs, valid_pairs) in cases.items():
+            with self.subTest(name):
+                result = self._generate(df, **kwargs)
+
+                self.assertTrue(
+                    set(zip(result["board"], result["label"])).issubset(valid_pairs))
+                self.assertEqual(
+                    result.groupby("label", observed=True)["code"].nunique().max(), 1)
 
 if __name__ == "__main__" and __package__ is None:
     #overwrite __package__ builtin as per PEP 366

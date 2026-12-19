@@ -13,7 +13,9 @@ import pandas as pd
 # Exhibit imports
 from exhibit.core.utils import package_dir, get_attr_values
 from exhibit.core.tests.test_reference import temp_exhibit
-from exhibit.core.spec import ExhibitSpec, UUIDColumn, DateColumn
+from exhibit.core.spec import (
+    ExhibitSpec, UUIDColumn, DateColumn, CategoricalColumn, NumericalColumn)
+from exhibit.core.validator import SpecValidationError
 from exhibit.db import db_util
 
 # Module under test
@@ -333,6 +335,52 @@ class exhibitTests(unittest.TestCase):
         anon_df = exhibit_data.generate()
 
         self.assertTrue((anon_df["date_of_death"] > anon_df["date_of_birth"]).all())
+
+    def test_derived_columns_are_calculated_last(self):
+        '''
+        Derived columns can't be generated like other numerical columns because
+        they depend on them, so they are skipped if they are also listed as
+        numerical columns (as they are in older specs) and calculated at the end.
+        Derived columns with "Example" in their name are only there to show the syntax
+        and are not processed by the generation engine.
+        '''
+
+        spec = ExhibitSpec()
+        spec.add_column(CategoricalColumn(name="flag", category_names=["x", "y"]))
+        spec.add_column(NumericalColumn(
+            name="num", distribution_parameters={"target_sum": 100}))
+
+        spec_dict = spec.to_dict()
+        spec_dict["metadata"]["number_of_rows"] = 10
+        spec_dict["derived_columns"] = {"twice": "num * 2", "Example rate": "num / 2"}
+        spec_dict["metadata"]["numerical_columns"].append("twice")
+
+        exhibit_data = tm.Exhibit(
+            command="fromspec", source=spec_dict, output="dataframe")
+        anon_df = exhibit_data.generate()
+
+        self.assertListEqual(anon_df.columns.tolist(), ["flag", "num", "twice"])
+        self.assertGreater(len(anon_df), 0)
+        self.assertTrue((anon_df["twice"] == anon_df["num"] * 2).all())
+
+    def test_generate_raises_error_if_spec_is_not_valid(self):
+        '''
+        Generating data from a spec that fails validation raises an error instead of
+        returning data. Here, there are fewer rows than cross-joined values.
+        '''
+
+        spec = ExhibitSpec()
+        spec.add_column(CategoricalColumn(
+            name="flag", category_names=["x", "y"], cross_join=True))
+
+        spec_dict = spec.to_dict()
+        spec_dict["metadata"]["number_of_rows"] = 1
+
+        exhibit_data = tm.Exhibit(
+            command="fromspec", source=spec_dict, output="dataframe")
+
+        with self.assertRaises(SpecValidationError):
+            exhibit_data.generate()
 
 if __name__ == "__main__" and __package__ is None:
     #overwrite __package__ builtin as per PEP 366

@@ -18,7 +18,8 @@ from sqlalchemy.exc import InvalidRequestError
 
 # Exhibit imports
 from exhibit.db import db_util
-from exhibit.core.sql import create_temp_table
+from exhibit.core.sql import create_temp_table, query_exhibit_database
+from exhibit.core.spec import ExhibitSpec
 from exhibit.core.tests.test_reference import temp_exhibit
 from exhibit.core.constants import MISSING_DATA_STR
 
@@ -589,6 +590,52 @@ class categoricalTests(unittest.TestCase):
         gen = tm.CategoricalDataGenerator(spec_dict=test_dict, core_rows=10)
 
         self.assertWarns(RuntimeWarning, gen.generate)
+
+    def test_original_values_are_aliased_with_a_db_set(self):
+        '''
+        Specs where a column has both original values with probabilities and a
+        DB anonymising set (a spec_dict supplied directly, as opposed to one read
+        from YAML) pick their values from the set, keeping the original probabilities.
+        The original values in the spec are replaced with the aliases, which is
+        what the numerical weights are built from later on.
+        '''
+
+        test_dict = {
+            "_rng" : np.random.default_rng(seed=0),
+            "metadata": {
+                "categorical_columns" : ["peak"],
+                "inline_limit" : 5,
+                "id" : "main"
+                },
+            "columns": {
+                "peak": {
+                    "type": "categorical",
+                    "uniques" : 3,
+                    "original_values" : pd.DataFrame(data={
+                        "peak" : ["x", "y", "z", MISSING_DATA_STR],
+                        "probability_vector" : [0.5, 0.3, 0.2, 0.0]
+                    }),
+                    "paired_columns": None,
+                    "anonymising_set" : "mountains.peak",
+                    "cross_join_all_unique_values" : False,
+                },
+            }
+        }
+
+        gen = tm.CategoricalDataGenerator(spec_dict=test_dict, core_rows=200)
+        result = gen.generate()
+
+        peaks = set(query_exhibit_database("mountains")["peak"])
+        aliased = test_dict["columns"]["peak"]["original_values"]
+
+        self.assertEqual(result.shape, (200, 1))
+        self.assertTrue(result["peak"].isin(peaks).all())
+        self.assertEqual(result["peak"].nunique(), 3)
+
+        # the aliases replace the original values, apart from missing data
+        self.assertTrue(aliased["peak"].iloc[:-1].isin(peaks).all())
+        self.assertEqual(aliased["peak"].iloc[-1], MISSING_DATA_STR)
+        self.assertListEqual(aliased["probability_vector"].tolist(), [0.5, 0.3, 0.2, 0.0])
 
     def test_generate_column_with_custom_function_in_anonymised_set(self):
         '''

@@ -410,10 +410,6 @@ class CategoricalDataGenerator:
 
             return self._generate_timeseries(col_name, complete=True)
 
-        # if paired column, skip, and add pairs as part of parent column's processing
-        if col_name in self.paired_cols:
-            return None
-
         # if column has paired columns, return a dataframe with it + paired cols
         paired_cols = col_attrs["paired_columns"]
 

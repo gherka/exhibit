@@ -760,6 +760,51 @@ class linkageTests(unittest.TestCase):
 
         self.assertListEqual(expected, result)
 
+    def test_paired_column_in_linked_group_can_alias_a_db_column(self):
+        '''
+        A paired column in a linked group has no weights of its own so it can't be
+        the base column, and picks its values from the DB set column named in
+        db_column_name, instead of the column with the same name as in the spec.
+        '''
+
+        inline_limit = 5
+
+        spec_dict = {
+            "_rng"     : np.random.default_rng(seed=0),
+            "metadata" : {"id" : "1234", "inline_limit" : inline_limit},
+            "columns"  : {
+                "name" : {
+                    "type"            : "categorical",
+                    "anonymising_set" : "mountains.range",
+                    "uniques"         : 20,
+                    "original_values" : "See DB table: mountains",
+                },
+                "code" : {
+                    "type"            : "categorical",
+                    "parent_column"   : "name",
+                    "original_values" : ORIGINAL_VALUES_PAIRED,
+                    "db_column_name"  : "peak",
+                },
+                "site" : {
+                    "type"            : "categorical",
+                    "anonymising_set" : "mountains.peak",
+                    "uniques"         : 30,
+                    "original_values" : "See DB table: mountains",
+                },
+            }
+        }
+
+        test_LDG = tm._LinkedDataGenerator(spec_dict, (0, ["name", "code", "site"]), 10)
+
+        mountains = query_exhibit_database("mountains")
+        expected = mountains[["range", "peak", "peak"]]
+        expected.columns = ["name", "code", "site"]
+
+        # no column has inline values, so values are drawn uniformly from the last one
+        self.assertEqual(test_LDG.scenario, 1)
+        self.assertEqual(test_LDG.base_col, "site")
+        assert_frame_equal(test_LDG.sql_df, expected)
+
 if __name__ == "__main__" and __package__ is None:
     #overwrite __package__ builtin as per PEP 366
     __package__ = "exhibit"
