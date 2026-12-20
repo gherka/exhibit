@@ -96,7 +96,17 @@ class CategoricalDataGenerator:
             self.generated_dfs.append(s)
 
         #3) CONCAT GENERATED DFs AND SERIES
-        temp_anon_df = pd.concat(self.generated_dfs, axis=1)
+        if self.generated_dfs:
+            temp_anon_df = pd.concat(self.generated_dfs, axis=1)
+        else:
+            # every column is either cross-joined or paired with a cross-joined column
+            # so there's nothing to concatenate. Start from placeholder rows instead,
+            # which keeps this the same as the normal path: each combination of the
+            # complete columns appears once per core row and the number of rows stays
+            # in line with count_core_rows. If the spec doesn't allow duplicates,
+            # execute_spec drops the repeated combinations afterwards and prints a
+            # warning with their count, same as when random columns repeat a row.
+            temp_anon_df = pd.DataFrame(index=pd.RangeIndex(self.num_rows))
 
         #4) GENERATE SERIES WITH "COMPLETE", CROSS-JOINED COLUMNS
         complete_series = []

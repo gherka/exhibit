@@ -208,9 +208,6 @@ class TestYAML(unittest.TestCase):
         column, a parent column that brings its paired columns along and a column
         that is empty in the source data, which stays null, even when every
         categorical column in the spec is cross-joined.
-
-        KNOWN TO FAIL: nothing is left to concatenate with the cross-joined columns
-        and generation stops with "No objects to concatenate".
         """
 
         codes = ["v1", "v2", "v3", "v4"] * 25
@@ -240,6 +237,33 @@ class TestYAML(unittest.TestCase):
 
         # paired columns follow their parent in the cross join
         self.assertTrue((result["code"] == result["label"].str.replace("long-", "")).all())
+
+    def test_cross_joining_every_column_keeps_the_number_of_rows(self):
+        """
+        With every categorical column cross-joined there is no other column to
+        provide the core rows, but each combination still appears once per core row,
+        same as when some columns are not cross-joined, so the data keeps the
+        number of rows asked for in the spec.
+        """
+
+        df = pd.DataFrame({
+            "flag"  : ["x", "y"] * 50,
+            "other" : ["p", "q", "r", "s", "t"] * 20,
+            "num"   : range(1, 101),
+        })
+
+        def cross_join(yml):
+            for col in ["flag", "other"]:
+                yml = self._set_column_key(
+                    yml, col, "cross_join_all_unique_values", "true")
+            return yml
+
+        result = self._generate(df, edit=cross_join)
+
+        # 10 combinations with 10 core rows each
+        self.assertEqual(len(result), 100)
+        self.assertTrue(
+            (result.groupby(["flag", "other"], observed=True).size() == 10).all())
 
     def test_linked_columns_keep_the_source_combinations(self):
         """
