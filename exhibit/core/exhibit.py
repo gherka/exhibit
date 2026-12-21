@@ -6,6 +6,7 @@ Main Exhibit class
 
 # Standard library imports
 import sys
+from pathlib import Path
 
 # External library imports
 import dill
@@ -43,41 +44,57 @@ class Exhibit:
     Parameters
     ----------
     command        : str
-        can be either "fromdata" or "fromspec". Required.
-    source         : str | pd.DataFrame
-        path to either a .yml or .csv file for processing. When used with "fromdata"
-        can also accept a Pandas DataFrame directly. Required.
-    output         : str
-        filename of the final output. Normally, optional but if using a DataFrame
-        as source, then required.
-        Can take two special values: "dataframe" and "specification".
-        If used with "fromspec", "dataframe" will return the demonstrator dataframe
-        rather than write it to a .csv.
-        If used with "fromdata", "specification" will return a dictionary-like object
-        that lets you modify the specification before writing it out to a .yml file.
-    inline_limit   : int
-        If the number of unique values in a categorical column exceeds inline limit,
-        the values will be saved in the exhibit database and not listed in the .yml
-        specification for manual editing. Default is 30.
-    equal_weights  : bool
-        Use equal weights and probabilities for all printed column values. Default
-        is False.
-    skip_columns   : set
-        Set of columns to skip when reading in the data.
-    linked_columns : list
-        list of columns linked with non-hierarchical relationships. Order is preserved
-        because you might want to selectively disassociate neighbouring columns.
-    uuid_columns : set
-        Set of columns to treat as having record identifiers.
-    verbose        : bool
-        Increased verbosity of error messages. Default is False.
+        Either "fromdata" or "fromspec". Required.
+    source         : str | pathlib.Path | pd.DataFrame
+        Path to a .csv file ("fromdata") or a .yml file ("fromspec"). "fromdata"
+        also accepts a Pandas DataFrame directly. Required.
+    output         : str, optional
+        Filename of the final output. If omitted, it's derived from the source
+        filename with a _SPEC.yml or _DEMO.csv suffix, so it's required when the
+        source is a DataFrame. When calling generate(), two special values return
+        an object instead of writing a file: "specification" with "fromdata"
+        returns the ExhibitSpec, so that you can modify it before writing it out,
+        and "dataframe" with "fromspec" returns the demonstrator DataFrame.
+    inline_limit   : int, optional
+        Categorical columns with more unique values than this are saved in the
+        exhibit database and not listed in the .yml specification for manual
+        editing. Their values are equally likely unless the column is listed in
+        save_probabilities. Default is 30. Only used with "fromdata".
+    equal_weights  : bool, optional
+        Use equal weights and probabilities for all categorical values, except that
+        columns listed in save_probabilities which exceed the inline_limit keep
+        their observed probabilities. Missing data keeps its observed proportion.
+        Default is False. Only used with "fromdata".
+    skip_columns   : set, optional
+        Columns to skip when reading a .csv file; ignored if the source is a
+        DataFrame. Only used with "fromdata".
+    linked_columns : list, optional
+        At least two columns linked with non-hierarchical relationships. Order is
+        preserved because you might want to selectively disassociate neighbouring
+        columns. Only used with "fromdata".
+    uuid_columns   : set, optional
+        Columns to treat as record identifiers. Only used with "fromdata".
+    discrete_columns : set, optional
+        Numerical columns to treat as categorical when reading a .csv file;
+        ignored if the source is a DataFrame. Only used with "fromdata".
+    save_probabilities : str | list | set, optional
+        Categorical columns exceeding the inline_limit whose observed probabilities
+        should be kept. A single column name can be passed as a string. For paired
+        columns, naming a child column applies to its parent. Only used with
+        "fromdata".
+    derived_columns_first : bool, optional
+        Generate derived columns before applying constraints, so that constraints
+        can refer to them. Default is False. Only used with "fromspec".
+    verbose        : bool, optional
+        Show longer tracebacks for errors. Default is False.
 
 
     Internal attributes
-    ----------
+    -------------------
+    spec      : ExhibitSpec
+        specification object built from the data or read from the .yml file
     spec_dict : dict
-        complete specification of the source dataframe which serves
-        as the final output when the class is used with "fromdata" command
+        dictionary form of the specification, used for data generation
     df        : pd.DataFrame
         source dataframe
     anon_df   : pd.DataFrame
@@ -99,6 +116,10 @@ class Exhibit:
         # Basic error checking on the arguments
         if linked_columns is not None and len(linked_columns) < 2:
             raise RuntimeError("Please provide at least two linked columns")
+
+        # the command line converts paths already, but direct callers can pass a str
+        if isinstance(source, str):
+            source = Path(source)
 
         self.command = command
         self.source = source

@@ -658,7 +658,9 @@ class ExhibitSpec(SectionMapping):
         # optional CLI parameters
         inline_limit     = kwargs.get("inline_limit", 30)
         user_linked_cols = kwargs.get("user_linked_cols", [])
-        db_prob_cols     = kwargs.get("save_probabilities", set())
+        db_prob_cols     = kwargs.get("save_probabilities") or set()
+        # a single column name would otherwise be split into letters below
+        db_prob_cols    = {db_prob_cols} if isinstance(db_prob_cols, str) else db_prob_cols
         id               = kwargs.get("id", generate_table_id())
 
         # populate metadata
@@ -685,6 +687,11 @@ class ExhibitSpec(SectionMapping):
         # find all 1-to-1 paired columns in the dataset
         pair_info = find_pair_linked_columns(
                     df, ignore_cols=user_linked_cols, dict_output=True)
+
+        # child columns take everything from the parent, but the user doesn't
+        # necessarily know which is which, so swap any child for its parent
+        db_prob_cols = {
+            pair_info.get(col, {}).get("parent") or col for col in db_prob_cols}
 
         # process columns one by one, initialising the appropriate column class
         for col in sorted_col_names:
@@ -723,10 +730,16 @@ class ExhibitSpec(SectionMapping):
                 else:
                     # parent or unpaired: paired_values is a dict or None, so your existing
                     # "paired_values is not None means parent" check still holds
+                    # columns over the inline_limit go to the DB where values are
+                    # equally likely unless the user asks to save their probabilities,
+                    # which then holds even with equal_weights
+                    is_long = df[col].nunique() > inline_limit
+                    equalise = col not in db_prob_cols if is_long else ew
+
                     cat_col = CategoricalColumn.from_data(
                         df[col], name=col,
                         numerical_weights=weights,
-                        ew=ew,
+                        ew=equalise,
                         paired_values=info["paired_values"]
                     )
 

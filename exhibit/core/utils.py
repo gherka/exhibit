@@ -122,6 +122,8 @@ def read_with_date_parser(path, **kwargs):
     DataFrame
     '''
 
+    path = Path(path)
+
     if path.suffix in [".csv",]:
 
         skipped_cols = kwargs.get("skip_columns", set())

@@ -2077,6 +2077,59 @@ class TestExhibitSpec(unittest.TestCase):
 
         db_util.purge_temp_tables()
 
+    def _get_probas_from_seeded_db_columns(self, save_probabilities, ew=False):
+        """
+        Probabilities written to the DB for two long columns: "name", which is the
+        parent of "code", and the unpaired "other"
+
+        Returns a dictionary {column_name: probability_vector}
+        """
+
+        names = ["Aaaa"] * 6 + ["Bbbb"] * 3 + ["Cccc"]
+        df = pd.DataFrame({
+            "name"  : names,
+            "code"  : [x[0] for x in names],
+            "other" : ["x", "y", "z", "x", "y", "x", "x", "x", "x", "x"],
+        })
+
+        spec = tm.ExhibitSpec.from_data(
+            df, inline_limit=2, id="saveprob", ew=ew,
+            save_probabilities=save_probabilities)
+        spec.to_dict()  # writes the DB tables
+
+        # the last row is Missing data, which the source doesn't have
+        return {
+            col: query_exhibit_database(f"temp_saveprob_{col}")["probability_vector"]
+                    .astype(float).round(3).tolist()[:-1]
+            for col in ("name", "other")
+        }
+
+    def test_save_probabilities_for_child_column_applies_to_parent(self):
+        """
+        Only parent column has probabilities - child paired columns are generated based on
+        the parent's values. You can specify any of the parent / child to indicate that the
+        whole pair should end up with the original probabilities, not equalised as is the default.
+        """
+
+        for requested in [{"code"}, "code", "name", {"name", "code"}]:
+            with self.subTest(requested=requested):
+                self.assertDictEqual(
+                    self._get_probas_from_seeded_db_columns(requested),
+                    {"name": [0.6, 0.3, 0.1], "other": [0.333, 0.333, 0.333]})
+
+    def test_equal_weights_applies_to_listed_column_within_inline_limit(self):
+        """
+        save_probabilities only applies to columns being put into DB; for columns
+        that fit within inline_limit, it has no effect.
+        """
+
+        df = pd.DataFrame({"name": ["a"] * 3 + ["b"]})
+
+        spec = tm.ExhibitSpec.from_data(df, ew=True, save_probabilities="name")
+        probs = spec["columns"]["name"]["original_values"]["probability_vector"]
+
+        self.assertListEqual(probs.tolist()[:-1], [0.5, 0.5])
+
     def make_full_spec(self, inline_limit=30, id="v2full"):
         """
         A spec using every column type, paired columns, numerical weights, constraints and
@@ -2953,6 +3006,21 @@ class TestExhibitSpec(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             with self.assertRaises(FileNotFoundError):
                 tm.ExhibitSpec.from_yaml(str(Path(td) / "nope.yml"))
+
+    def test_from_yaml_accepts_string_path(self):
+        """
+        We should coerce path strings into Path objects to make sure we
+        can check things like .suffix.
+        """
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "spec.yml"
+            spec = tm.ExhibitSpec.from_data(pd.DataFrame({"a": ["x", "y"]}))
+            path.write_text(spec.to_yaml(), encoding="utf-8")
+
+            result = tm.ExhibitSpec.from_yaml(str(path))
+
+        self.assertEqual(list(result.columns), ["a"])
 
     def test_from_yaml_requires_yml_extension(self):
         """

@@ -19,7 +19,6 @@ from sqlalchemy.exc import InvalidRequestError
 # Exhibit imports
 from exhibit.db import db_util
 from exhibit.core.sql import create_temp_table, query_exhibit_database
-from exhibit.core.spec import ExhibitSpec
 from exhibit.core.tests.helpers import temp_exhibit
 from exhibit.core.constants import MISSING_DATA_STR
 

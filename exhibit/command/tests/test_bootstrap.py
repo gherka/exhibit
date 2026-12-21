@@ -4,6 +4,9 @@ Unit and reference tests for the Exhibit package
 
 # Standard library imports
 import unittest
+import tempfile
+import sys
+import os
 from unittest.mock import patch
 import argparse
 
@@ -66,3 +69,26 @@ class bootstrapTests(unittest.TestCase):
         mock_validate.assert_called()
         mock_execute.assert_called()
         mock_write.assert_called()
+
+    def test_string_paths_from_the_command_line(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(folder.name)
+
+        with open("mock.csv", "w", encoding="utf-8") as f:
+            f.write("name,value\n" + "a,1\nb,2\nc,3\n" * 5)
+
+        runs = [
+            (["fromdata", "mock.csv"], "mock_SPEC.yml"),
+            (["fromdata", os.path.abspath("mock.csv"), "-o", "mock.yml"], "mock.yml"),
+            (["fromspec", "mock.yml"], "mock_DEMO.csv"),
+            (["fromspec", os.path.abspath("mock.yml"), "-o", "out.csv"], "out.csv"),
+        ]
+
+        for args, expected in runs:
+            with self.subTest(args=args):
+                with patch.object(sys, "argv", ["exhibit", *args]):
+                    tm.main()
+
+                self.assertTrue(os.path.exists(expected))
