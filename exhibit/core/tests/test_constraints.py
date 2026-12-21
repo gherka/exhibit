@@ -13,7 +13,7 @@ import pandas as pd
 import numpy as np
 
 # Exhibit imports
-from exhibit.core.tests.test_reference import temp_exhibit
+from exhibit.core.tests.helpers import temp_exhibit
 from exhibit.core.constants import MISSING_DATA_STR, ORIGINAL_VALUES_DB
 from exhibit.core.generate.uuids import generate_uuid_column
 from exhibit.core.sql import create_temp_table

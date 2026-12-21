@@ -14,7 +14,7 @@ from numpy.testing import assert_array_equal
 from exhibit.db import db_util
 from exhibit.core.constants import MISSING_DATA_STR
 from exhibit.core.sql import create_temp_table, query_exhibit_database
-from exhibit.core.tests.test_reference import temp_exhibit
+from exhibit.core.tests.helpers import temp_exhibit
 
 # Module under test
 import exhibit.core.linkage.matrix as tm

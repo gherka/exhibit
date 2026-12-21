@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 # Exhibit imports
-from exhibit.core.tests.test_reference import temp_exhibit
+from exhibit.core.tests.helpers import temp_exhibit
 from exhibit.core.utils import package_dir
 from exhibit.db import db_util
 

@@ -12,7 +12,7 @@ import pandas as pd
 
 # Exhibit imports
 from exhibit.core.utils import package_dir, get_attr_values
-from exhibit.core.tests.test_reference import temp_exhibit
+from exhibit.core.tests.helpers import temp_exhibit
 from exhibit.core.spec import (
     ExhibitSpec, UUIDColumn, DateColumn, CategoricalColumn, NumericalColumn)
 from exhibit.core.validator import SpecValidationError

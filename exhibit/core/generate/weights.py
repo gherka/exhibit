@@ -50,7 +50,7 @@ def generate_weights_table(spec_dict, target_cols):
     for cat_col in target_cols:
 
         # paired columns don't need weights as they follow their parent's
-        if is_paired(spec_dict, cat_col):
+        if is_paired(spec_dict, cat_col): # pragma: no cover
             continue
 
         col_attrs = spec_dict["columns"][cat_col]

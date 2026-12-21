@@ -1,9 +1,9 @@
 '''
-Reference tests for the Exhibit package
+Helper functions shared by the tests of the Exhibit package. This module has no tests
+and is deliberately not named test_*, so that test discovery leaves it alone.
 '''
 
 # Standard library imports
-import unittest
 from pathlib import Path
 import tempfile
 from os.path import join
@@ -14,24 +14,7 @@ import pandas as pd
 
 # Exhibit imports
 from exhibit.core.utils import package_dir
-
-# Module under test
-from exhibit.core import exhibit  as tm
-
-def replace_nested_dict_values(d1, d2):
-    '''
-    Recursive replacement of dictionary values in matching keys
-    or adding new ones.
-    '''
-
-    for key2 in d2:
-        if key2 in d1:
-            if isinstance(d1[key2], dict):
-                replace_nested_dict_values(d1[key2], d2[key2])
-            else:
-                d1[key2] = d2[key2]
-        else:
-            d1[key2] = d2[key2]
+from exhibit.core.exhibit import Exhibit
 
 def temp_exhibit(
     filename="inpatients.csv",
@@ -116,7 +99,7 @@ def temp_exhibit(
             if fromdata_namespace:
                 fromdata_defaults.update(fromdata_namespace)
 
-            xA = tm.Exhibit(**fromdata_defaults)
+            xA = Exhibit(**fromdata_defaults)
             xA.read_data()
             xA.generate_spec()
 
@@ -132,11 +115,11 @@ def temp_exhibit(
                 if fromspec_namespace:
                     fromspec_defaults.update(fromspec_namespace)
 
-                xA = tm.Exhibit(**fromspec_defaults)
+                xA = Exhibit(**fromspec_defaults)
                 xA.read_spec()
 
                 if test_spec_dict:
-                    replace_nested_dict_values(xA.spec_dict, test_spec_dict)
+                    _replace_nested_dict_values(xA.spec_dict, test_spec_dict)
 
                 if xA.validate_spec():
                     xA.execute_spec()
@@ -163,11 +146,11 @@ def temp_exhibit(
         if fromspec_namespace:
             fromspec_defaults.update(fromspec_namespace)
 
-        xA = tm.Exhibit(**fromspec_defaults)
+        xA = Exhibit(**fromspec_defaults)
         xA.read_spec()
 
         if test_spec_dict:
-            replace_nested_dict_values(xA.spec_dict, test_spec_dict)
+            _replace_nested_dict_values(xA.spec_dict, test_spec_dict)
 
         if return_spec:
             temp_spec = xA.spec_dict
@@ -181,7 +164,17 @@ def temp_exhibit(
 
     return returnTuple(temp_spec, temp_df)
 
-if __name__ == "__main__" and __package__ is None:
-    #overwrite __package__ builtin as per PEP 366
-    __package__ = "exhibit"
-    unittest.main(warnings="ignore")
+def _replace_nested_dict_values(d1, d2):
+    '''
+    Recursive replacement of dictionary values in matching keys
+    or adding new ones.
+    '''
+
+    for key2 in d2:
+        if key2 in d1:
+            if isinstance(d1[key2], dict):
+                _replace_nested_dict_values(d1[key2], d2[key2])
+            else:
+                d1[key2] = d2[key2]
+        else:
+            d1[key2] = d2[key2]

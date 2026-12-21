@@ -15,7 +15,7 @@ from pandas.testing import assert_frame_equal, assert_series_equal
 # Exhibit imports
 from exhibit.db import db_util
 from exhibit.core.constants import MISSING_DATA_STR, ORIGINAL_VALUES_PAIRED
-from exhibit.core.tests.test_reference import temp_exhibit
+from exhibit.core.tests.helpers import temp_exhibit
 
 # Module under test
 from exhibit.core.generate import missing as tm

@@ -7,7 +7,7 @@ import unittest
 
 # Exhibit imports
 from exhibit.db import db_util
-from exhibit.core.tests.test_reference import temp_exhibit
+from exhibit.core.tests.helpers import temp_exhibit
 from exhibit.core.constants import ORIGINAL_VALUES_REGEX
 
 # Module under test

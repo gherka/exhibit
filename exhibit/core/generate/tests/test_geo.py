@@ -10,7 +10,7 @@ import h3
 import pandas as pd
 
 # Exhibit imports
-from exhibit.core.tests.test_reference import temp_exhibit
+from exhibit.core.tests.helpers import temp_exhibit
 from exhibit.db import db_util
 
 class geoTests(unittest.TestCase):
