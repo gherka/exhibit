@@ -854,7 +854,7 @@ class Metadata(SectionMapping):
         self._espec        = espec
 
         # non-derived keys/attrs exposed to the user
-        self["number_of_rows"] = 0
+        self["number_of_rows"] = 50
         self["inline_limit"]   = inline_limit
         self["random_seed"]    = random_seed
         self["id"]             = id
@@ -959,6 +959,9 @@ class Constraints(SectionMapping):
         "sort_and_skew_right",
         "sort_and_make_peak",
         "sort_and_make_valley",
+        "shift_distribution_right",
+        "shift_distribution_left",
+        "assign_value"
     )
 
     # keys a single custom constraint may contain; only "targets" is required
@@ -1042,7 +1045,7 @@ class Constraints(SectionMapping):
 
             # filter and partition are optional; partition is a comma-separated string
             for optional in ("filter", "partition"):
-                if optional in constraint and not isinstance(constraint[optional], str):
+                if not isinstance(constraint.get(optional), (str, type(None))):
                     raise TypeError(
                         f"Custom constraint {name!r}: {optional} must be a str, "
                         f"got {type(constraint[optional]).__name__}"
@@ -1055,9 +1058,11 @@ class Constraints(SectionMapping):
                 )
 
             for column, action in targets.items():
-                if action not in cls._ALLOWED_ACTIONS:
+                # some actions have parameters delimited by $, like assign_value%FOO
+                action_name = action.split("$")[0]
+                if action_name not in cls._ALLOWED_ACTIONS:
                     raise ValueError(
-                        f"Custom constraint {name!r}: unsupported action {action!r} "
+                        f"Custom constraint {name!r}: unsupported action {action_name!r} "
                         f"for column {column!r}"
                     )
 

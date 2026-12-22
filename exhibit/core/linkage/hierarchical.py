@@ -666,7 +666,9 @@ class _LinkedDataGenerator:
         pop it and reinsert since order isn't always guaranteed.
         '''
 
-        idx = self.rng.choice(len(self.sql_df) - 1, self.num_rows)
+        # the temp table of source values ends with a Missing data row; DB sets don't
+        pool_size = len(self.sql_df) - (self.sql_df.iloc[-1, -1] == MISSING_DATA_STR)
+        idx = self.rng.choice(pool_size, self.num_rows)
 
         anon_list = [self.sql_df.iloc[x, :].values for x in idx]
 

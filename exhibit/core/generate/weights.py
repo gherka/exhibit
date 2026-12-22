@@ -205,30 +205,38 @@ def target_columns_for_weights_table(spec_dict):
     # drop columns, like(paired / regex columns) that we don't expect to have num. weights
     for cat_col in cat_cols:
 
-        if is_paired(spec_dict, cat_col):
-            cat_cols_set.remove(cat_col)
-            continue
-
-        anon_set = spec_dict["columns"][cat_col]["anonymising_set"]
-
         # if we're missing original_values, there can be no weights
         orig_vals = spec_dict["columns"][cat_col]["original_values"]
-        if orig_vals is None or (isinstance(orig_vals, pd.DataFrame) and orig_vals.empty): #pragma: no cover
+
+        if not isinstance(orig_vals, pd.DataFrame):
             cat_cols_set.remove(cat_col)
             continue
 
-        # skip the checks for custom functions
-        if callable(anon_set):
-            continue
-        if (
-            is_paired(spec_dict, cat_col) or
-            # we keep the columns if they are in fixed sets or have custom SQL;
-            # because regex can be very variable, we assume that if anoymising set is not in
-            # fixed sets, and doesn't start with SELECT, it's regex and shouldn't have weights
-            (anon_set.split(".")[0] not in fixed_sql_sets and
-            anon_set.strip().upper()[:6] != "SELECT")
-            ):
-            cat_cols_set.remove(cat_col)
+
+        # if is_paired(spec_dict, cat_col):
+        #     cat_cols_set.remove(cat_col)
+        #     continue
+
+        # anon_set = spec_dict["columns"][cat_col]["anonymising_set"]
+
+
+        # orig_vals = spec_dict["columns"][cat_col]["original_values"]
+        # if orig_vals is None or (isinstance(orig_vals, pd.DataFrame) and orig_vals.empty):
+        #     cat_cols_set.remove(cat_col)
+        #     continue
+
+        # # skip the checks for custom functions
+        # if callable(anon_set):
+        #     continue
+        # if (
+        #     is_paired(spec_dict, cat_col) or
+        #     # we keep the columns if they are in fixed sets or have custom SQL;
+        #     # because regex can be very variable, we assume that if anoymising set is not in
+        #     # fixed sets, and doesn't start with SELECT, it's regex and shouldn't have weights
+        #     (anon_set.split(".")[0] not in fixed_sql_sets and
+        #     anon_set.strip().upper()[:6] != "SELECT")
+        #     ):
+        #     cat_cols_set.remove(cat_col)
 
     return cat_cols_set
 

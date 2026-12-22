@@ -3,18 +3,20 @@ Test the YAML part of the generation routine
 """
 
 # Standard library imports
+import itertools
 import re
 import tempfile
 import unittest
 from pathlib import Path
 
 # External library imports
+import numpy as np
 import pandas as pd
 import yaml
 
 # Exhibit imports
 from exhibit.core.exhibit import Exhibit
-from exhibit.core.spec import ExhibitSpec
+from exhibit.core.spec import CategoricalColumn, ExhibitSpec, NumericalColumn
 from exhibit.core.sql import query_exhibit_database
 from exhibit.sample.sample import prescribing_data as ref_df
 from exhibit.db import db_util
@@ -68,7 +70,8 @@ class TestYAML(unittest.TestCase):
 
         return re.sub(pattern, rf"\g<1>{value}", yml)
 
-    def _generate(self, df, anon_set=None, null_col=None, inline_limit=50, edit=None):
+    def _generate(self, df, anon_set=None, null_col=None, inline_limit=50, edit=None,
+            save_probabilities=None):
         """
         Generate a spec from df, edit its YAML and generate data from the result.
         Returns None if the edited spec fails validation.
@@ -82,7 +85,7 @@ class TestYAML(unittest.TestCase):
 
             source = Exhibit(
                 command="fromdata", source=df, output=spec_path,
-                inline_limit=inline_limit)
+                inline_limit=inline_limit, save_probabilities=save_probabilities)
             source.read_data().generate_spec()
             source.write_spec()
 
@@ -158,6 +161,8 @@ class TestYAML(unittest.TestCase):
 
     def test_bare_set_name_needs_a_linked_or_paired_column(self):
         """
+        #TODO: Fix the code to make this test pass (ambiguous DB table name used for linked columns)
+
         A bare set name ("mountains") works for linked and paired columns, whose
         position says which table column to use, and is rejected for a single
         column where it would be ambiguous.
@@ -200,6 +205,303 @@ class TestYAML(unittest.TestCase):
 
         birds = query_exhibit_database("birds")
         self.assertTrue(result["flag"].isin(birds["common_name"]).all())
+
+    @staticmethod
+    def _skewed_df():
+        """
+        70% A, 20% B and 10% C, with much higher numbers for A.
+        """
+
+        hosp = (["A"] * 7 + ["B"] * 2 + ["C"]) * 60
+
+        return pd.DataFrame({
+            "sex"  : ["F", "F", "M"] * 200,
+            "hosp" : hosp,
+            "num"  : [100 if x == "A" else 10 for x in hosp],
+        })
+
+    def _assert_shares_and_weights(self, result, col, skewed=True):
+        """
+        For skewed sample DF the most common value is still at around 70% and still has the big numbers.
+        Pass skewed=False to check the result is uniform (in terms of probabilities and weights)
+        """
+
+        shares = result[col].value_counts(normalize=True)
+        means = result.groupby(col)["num"].mean()
+        expected_shares = [0.7, 0.2, 0.1] if skewed else 1 / result[col].nunique()
+
+        # assert the probabilities
+        np.testing.assert_allclose(shares.iloc[:3], expected_shares, atol=0.05)
+        # assert the weights; for skewed, num for A is 10 times bigger than for B or C
+        if skewed:
+            self.assertGreater(means[shares.index[0]], 5 * means[shares.index[1]])
+        else:
+            self.assertLess(np.ptp(means), max(means) * 0.1)
+
+    def test_db_set_keeps_probabilities_and_weights(self):
+        """
+
+        #TODO: fix so that the test passes
+
+        End-to-end using skewed DataFrame to generate an espec, write YAML, modify YAML,
+        read it and generate demonstrator data from the modified YAML spec.
+
+        Changing anonymising_set on an inline column (that has original_values as a DataFrame)
+        from default random to a DB set renames the values, but keeps their original
+        probabilities and weights, including for cross-joined columns, which must
+        not show any original category names.
+        """
+
+        df = self._skewed_df()
+        ranges = set(query_exhibit_database("mountains")["range"])
+
+        def use_db_set(yml):
+            return self._set_column_key(
+                yml, "hosp", "anonymising_set", "mountains.range")
+
+        def cross_join(yml):
+            return self._set_column_key(
+                use_db_set(yml), "hosp", "cross_join_all_unique_values", "true")
+
+        result = self._generate(df, edit=use_db_set)
+
+        self.assertTrue(set(result["hosp"]).issubset(ranges))
+        self._assert_shares_and_weights(result, "hosp")
+
+        result = self._generate(df, edit=cross_join)
+
+        self.assertEqual(result["hosp"].nunique(), 3)
+        self.assertTrue(set(result["hosp"]).issubset(ranges))
+
+        # fewer uniques use the first rows of the table
+        def set_uniques(number):
+            return lambda yml: self._set_column_key(
+                use_db_set(yml), "hosp", "uniques", number)
+
+        result = self._generate(df, edit=set_uniques(2))
+        shares = result["hosp"].value_counts(normalize=True)
+        means = result.groupby("hosp")["num"].mean()
+
+        self.assertEqual(result["hosp"].nunique(), 2)
+        self.assertAlmostEqual(shares.iloc[0], 7 / 9, delta=0.05)
+        self.assertGreater(means[shares.index[0]], 5 * means[shares.index[1]])
+
+        # with more requested uniques than available categories in the DB set,
+        # the user is warned and we use uniform probabilities and weights
+        with self.assertWarnsRegex(UserWarning, "weights are ignored"):
+            result = self._generate(df, edit=set_uniques(4))
+
+        self.assertEqual(result["hosp"].nunique(), 4)
+        self._assert_shares_and_weights(result, "hosp", skewed=False)
+
+    def test_exhibit_spec_db_set_keeps_probabilities_and_weights(self):
+        """
+        #TODO: Fix so that the test passes. Same issue as with test_db_set_keeps_probabilities_and_weights
+
+        Check that probabilities and weights in a hand-written ExhibitSpec() behave
+        as expected: when using a DB set on a column where the number of categories is
+        within inline_limit, original weights and probabilities are used.
+        """
+
+        espec = ExhibitSpec()
+        espec.metadata["number_of_rows"] = 1000
+        espec.metadata["id"] = "dbsetcode"
+        espec.constraints["allow_duplicates"] = True
+        espec.add_column(NumericalColumn(
+            name="num",
+            distribution_parameters={"target_sum": 100000, "dispersion": 0}))
+        espec.add_column(CategoricalColumn(
+            name="hosp",
+            category_names=["A", "B", "C"],
+            category_probs=[0.7, 0.2, 0.1],
+            numerical_weights={"num": [0.9, 0.05, 0.05]},
+            anon_set="mountains.range"))
+        self._temp_tables.append("dbsetcode")
+
+        result = Exhibit(
+            command="fromspec", source=espec.to_dict(), output="dataframe").generate()
+
+        self._assert_shares_and_weights(result, "hosp")
+
+    def test_sql_anonymising_set_uses_probabilities_and_weights(self):
+        """
+        #TODO: "hosp" is alphabetically before "sex" so "sex" is not
+        available to custom SQL; fix is to make sure columns with custom SQL
+        are generated AFTER normal categorical.
+
+
+        A column can take its values from a SQL statement:
+        weights / probabilities from the original_values still apply
+        to the values it returns.
+
+        The generation takes the path of _generate_using_external_table which
+        assumes that the aliased column (temp_yaml_sql_lookup.hosp as hosp) is
+        the one being used to generate the column category names.
+
+        It also will put the data generated so far into the DB so that it can be
+        referenced in the SQL as temp_{id} in this case temp_main.
+        """
+
+        db_util.insert_table(
+            pd.DataFrame({"sex": list("FFMM"), "hosp": list("ABBC")}),
+            "temp_yaml_sql_lookup")
+        self._temp_tables.extend(["temp_yaml_sql_lookup", "temp_main"])
+
+        sql = (
+            "SELECT temp_main.sex, temp_yaml_sql_lookup.hosp as hosp "
+            "FROM temp_main JOIN temp_yaml_sql_lookup "
+            "ON temp_main.sex = temp_yaml_sql_lookup.sex")
+
+        def use_sql(yml):
+            yml = re.sub(r"\n  id: .*", "\n  id: main", yml)
+            return self._set_column_key(yml, "hosp", "anonymising_set", sql)
+
+        result = self._generate(self._skewed_df(), edit=use_sql)
+
+        by_sex = result.groupby("sex")["hosp"].value_counts(normalize=True)
+        means = result.groupby("hosp")["num"].mean()
+
+        self.assertEqual(set(result.loc[result["sex"] == "F", "hosp"]), {"A", "B"})
+        self.assertGreater(by_sex["F"]["A"], 0.7)
+        self.assertGreater(means["A"], 2 * means["B"])
+
+    def test_custom_function_column_with_and_without_weights(self):
+        """
+        #TODO: Fix test to match the code; NOT the other way round.
+        #
+        A custom function column can't have original_values DF so
+        passing in weights has no effect.
+        """
+
+        plain_values = itertools.cycle("xy")
+        weighted_values = itertools.cycle("ab")
+
+        espec = ExhibitSpec()
+        espec.metadata["number_of_rows"] = 100
+        espec.metadata["id"] = "function"
+        espec.constraints["allow_duplicates"] = True
+        espec.add_column(NumericalColumn(
+            name="num",
+            distribution_parameters={"target_sum": 10000, "dispersion": 0}))
+        espec.add_column(CategoricalColumn(
+            name="plain", uniques=2, anon_set=lambda _: next(plain_values)))
+        espec.add_column(CategoricalColumn(
+            name="weighted",
+            category_names=["a", "b"],
+            numerical_weights={"num": [0.9, 0.1]},
+            anon_set=lambda _: next(weighted_values)))
+
+        result = Exhibit(
+            command="fromspec", source=espec.to_dict(), output="dataframe").generate()
+
+        means = result.groupby("weighted")["num"].mean()
+
+        self.assertEqual(set(result["plain"]), {"x", "y"})
+        self.assertGreater(means["a"], 5 * means["b"])
+
+    def test_cross_join_is_not_valid_for_custom_functions(self):
+        """
+        We don't know ahead of time what the values are going to be for
+        custom functions.
+        """
+
+        espec = ExhibitSpec()
+        espec.constraints.allow_duplicates = True
+
+        espec.add_column(CategoricalColumn(
+            name="plain", uniques=2, cross_join=True, anon_set=lambda _: "x"))
+
+        with self.assertRaisesRegex(ValueError, "isn't supported"):
+            Exhibit(
+                command="fromspec", source=espec.to_dict(),
+                output="dataframe").generate()
+
+    def test_custom_constraint_actions_accepted_by_the_generator(self):
+        """
+        Every action format that the constraint handler understands passes YAML
+        spec validation, as do a blank filter and partition.
+        """
+
+        df = self._skewed_df().assign(other=[3, 1, 2] * 200)
+
+        def add_constraints(yml):
+            spec = yaml.safe_load(yml)
+            spec["constraints"]["custom_constraints"] = {
+                "assign" : {
+                    "filter"  : "hosp == 'B'",
+                    "targets" : {"sex" : "assign_value$U"}},
+                "chain" : {
+                    "filter"  : "hosp == 'A'",
+                    "targets" : {"num" : "sort_descending"}},
+                "shift" : {
+                    "filter"  : "hosp == 'C'",
+                    "targets" : {"num" : "shift_distribution_right"}},
+                "blank" : {
+                    "filter"    : None,
+                    "partition" : None,
+                    "targets"   : {"other" : "sort_ascending"}},
+            }
+            return yaml.safe_dump(spec, sort_keys=False)
+
+        before = self._generate(df)
+        result = self._generate(df, edit=add_constraints)
+
+        num = result["num"]
+
+        self.assertTrue((result.loc[result["hosp"] == "B", "sex"] == "U").all())
+        self.assertTrue(num[result["hosp"] == "A"].is_monotonic_decreasing)
+        self.assertGreater(
+            num[result["hosp"] == "C"].mean(),
+            before.loc[before["hosp"] == "C", "num"].mean())
+        self.assertTrue(result["other"].is_monotonic_increasing)
+
+    def test_linked_db_set_columns_respect_uniques(self):
+        """
+        #TODO: fix code so that this test passes.
+
+        Linked columns drawing from a DB set have as many values as they ask for,
+        and keep the probabilities of the most granular column.
+        """
+
+        board = ["X"] * 90 + ["Y"] * 10
+        df = pd.DataFrame({
+            "board" : board,
+            "site"  : [b + str(i % 2) for i, b in enumerate(board)],
+        })
+
+        def use_db_set(yml):
+            yml = self._set_column_key(
+                yml, "board", "anonymising_set", "mountains.range")
+            return self._set_column_key(
+                yml, "site", "anonymising_set", "mountains.peak")
+
+        result = self._generate(df, edit=use_db_set)
+
+        self.assertEqual(result["board"].nunique(), 2)
+        self.assertEqual(result["site"].nunique(), 4)
+        # each board has two sites
+        self.assertListEqual(
+            result.groupby("board")["site"].nunique().to_list(), [2, 2])
+        self.assertGreater(result["board"].value_counts(normalize=True).iloc[0], 0.8)
+
+        mountains = query_exhibit_database("mountains")
+        self.assertTrue(
+            set(zip(result["board"], result["site"])).issubset(
+                set(zip(mountains["range"], mountains["peak"]))))
+
+    def test_save_probabilities_with_an_all_null_column(self):
+        """
+        An edge case that should return an all_null column.
+        """
+
+        values = ["v0"] * 13 + [f"v{i}" for i in range(1, 8)]
+        df = pd.DataFrame({"cat" : values * 50, "num" : range(1000)})
+
+        # there's nothing to sample from an all-null column
+        result = self._generate(
+            df, null_col="cat", inline_limit=5, save_probabilities={"cat"})
+
+        self.assertTrue(result["cat"].isna().all())
 
     def test_cross_join_generates_every_combination(self):
         """

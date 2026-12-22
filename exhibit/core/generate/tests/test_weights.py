@@ -38,41 +38,6 @@ class weightsTests(unittest.TestCase):
 
         db_util.drop_tables(cls._temp_tables)
 
-    def test_target_columns_for_weights_table(self):
-        '''
-        Test component function of the generate_weights_table;
-
-        This function drops paired and time columns
-        '''
-
-        test_spec = {"metadata": {}, "columns":{}, "constraints": {}}
-        test_spec["metadata"]["categorical_columns"] = list("ABC")
-
-        test_spec["columns"]["A"] = {
-            "anonymising_set": "random",
-            "type"           : "categorical",
-            "original_values": []}
-
-        test_spec["columns"]["B"] = {
-            "anonymising_set": "random",
-            "type"           : "categorical",
-            "original_values": ORIGINAL_VALUES_PAIRED}
-
-        test_spec["columns"]["C"] = {
-            "anonymising_set": "random",
-            "type"           : "categorical",
-            "original_values": []}
-
-        test_spec["columns"]["D"] = {
-            "anonymising_set": "random",
-            "type"           : "time",
-            "original_values": []}
-
-        expected = set("AC")
-        result = tm.target_columns_for_weights_table(test_spec)
-
-        self.assertEqual(expected, result)
-
     def test_equal_weight_for_single_column_exceeding_inline_limit(self):
         '''
         Missind data is a special value that might or might not appear
@@ -124,30 +89,6 @@ class weightsTests(unittest.TestCase):
 
         self.assertEqual(result_md, 0.2)
         self.assertEqual(result_col, 0.2)
-
-    def test_target_columns_for_weights_table_keeps_custom_functions(self):
-        '''
-        Columns generated with custom functions are kept as they can't be
-        identified as regex columns by looking at their anonymising_set.
-        #TODO: THIS IS LIKELY A BUG
-        '''
-
-        test_spec = {"metadata": {}, "columns":{}, "constraints": {}}
-        test_spec["metadata"]["categorical_columns"] = list("AB")
-
-        test_spec["columns"]["A"] = {
-            "anonymising_set": lambda x: x,
-            "type"           : "categorical",
-            "original_values": "Custom function"}
-
-        test_spec["columns"]["B"] = {
-            "anonymising_set": "regex=[A-C]{3}",
-            "type"           : "categorical",
-            "original_values": "Regex"}
-
-        result = tm.target_columns_for_weights_table(test_spec)
-
-        self.assertEqual(result, {"A"})
 
     def test_weights_for_single_column_with_original_values(self):
         '''

@@ -300,6 +300,8 @@ class exhibitTests(unittest.TestCase):
 
     def test_anonymising_set_with_UUID_column_in_SQL(self):
         '''
+        #TODO: unexpected warning about 'original_values' is not a supported DateColumn key
+
         One of the more common use cases for using SQL in anonymising_set is to be able
         to generate data based on a common identifier between two tables - for example,
         a patient's CHI can be used to link demographic information in one table and

@@ -309,10 +309,12 @@ def has_inline_values(spec_dict, col):
     True if a column's categories, with their probabilities and numerical weights,
     are in the spec itself as an original_values table.
 
-    That's not the case when values are in the exhibit DB because they exceed the
+    Returns False when values are in the exhibit DB because they exceed the
     inline limit, or when the column draws them from a DB set (like mountains.peak).
-    A DB set column has only a marker string in original_values, so there are no
-    probabilities to follow and its values are drawn uniformly from the set.
+    A DB set / lookup column has only a marker string in original_values, and its
+    probabilities are uniform by default. If the number of unique category_names
+    exceeds the inline_limit, and the column is included in save_probabilities,
+    the saved probabilities are used instead.
 
     Like exceeds_inline_limit, only meant for non-child categorical columns.
     '''

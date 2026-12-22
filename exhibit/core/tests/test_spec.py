@@ -315,7 +315,7 @@ class TestMetadata(unittest.TestCase):
 
         meta = tm.ExhibitSpec().metadata
 
-        self.assertEqual(meta.number_of_rows, 0)
+        self.assertEqual(meta.number_of_rows, 50)
         self.assertEqual(meta.inline_limit, 30)
         self.assertEqual(meta.random_seed, 0)
         self.assertEqual(meta.id, "demo")

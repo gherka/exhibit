@@ -15,6 +15,7 @@ from pandas.api.types import is_numeric_dtype, is_datetime64_dtype
 
 # Exhibit imports
 from ..constants import (
+    ORIGINAL_VALUES_DB,
     MISSING_DATA_STR, ORIGINAL_VALUES_REGEX, ORIGINAL_VALUES_PAIRED)
 from ..utils import get_attr_values, has_inline_values, shuffle_data
 from ..sql import query_exhibit_database, check_table_exists, execute_sql, create_temp_table
@@ -264,8 +265,8 @@ class CategoricalDataGenerator:
             return generate_regex_column(
                 anon_set, col_name, self.num_rows, target_uniques)
 
-        # values were stored in SQL or come from a DB set (no probabilities to follow);
-        # randomise based on uniform distribution
+        # values were stored in SQL or come from a DB set;
+        # randomise based on uniform distribution, unless column is in save_probabilities
         if not has_inline_values(self.spec_dict, col_name):
             return self._generate_from_sql(col_name, col_attrs)
 
@@ -297,22 +298,14 @@ class CategoricalDataGenerator:
             return shuffle_data(original_series)
 
         # finally, if we have original_values, but anon_set is not random
-        # we pick the N distinct values from the anonymysing set, replace
-        # the original values + paired column values in the original_values
-        # DATAFRAME, making sure the changes happen in-place which means
-        # that downstream, the weights table will be built based on the
-        # modified "original_values" dataframe.
-
+        # we pick the N distinct values from the anonymysing set and alias the
+        # original values with them
         sql_df = self._generate_from_sql(col_name, col_attrs, complete=True)
+        self._alias_original_values(col_name, sql_df[col_name].unique())
 
-        # includes Missing data row as opposed to col_df which doesn't
-        orig_df = col_attrs["original_values"]
-
-        # missing data is the last row
-        repl = sql_df[col_name].unique()
-        aliases = dict(zip(orig_df[col_name].values[:-1], repl))
-        aliased_df = orig_df.map(lambda x: aliases.get(x, x))
-        self.spec_dict["columns"][col_name]["original_values"] = aliased_df
+        # the DB set can have fewer values than requested
+        col_prob = col_prob[:len(sql_df)]
+        col_prob /= col_prob.sum()
 
         # we ignore Missing data probability when we originally create the variable
         idx = self.rng.choice(a=len(sql_df), p=col_prob, size=self.num_rows)
@@ -320,6 +313,25 @@ class CategoricalDataGenerator:
         anon_df = pd.DataFrame(columns=sql_df.columns, data=anon_list)
 
         return shuffle_data(anon_df)
+
+    def _alias_original_values(self, col_name, db_values):
+        '''
+        Replace the original values (and matching paired values) in the
+        original_values dataframe with values from a DB set. The change is made to
+        spec_dict so that the weights table, built later, uses the new names.
+        '''
+
+        orig_df = self.spec_dict["columns"][col_name]["original_values"]
+
+        # if fewer values were requested, only the first rows are used; dropping the
+        # rest means that no original value can be picked up from here later
+        unused_rows = orig_df.index[len(db_values):-1]
+        orig_df = orig_df.drop(unused_rows)
+
+        # Missing data is the last row and keeps its name
+        aliases = dict(zip(orig_df[col_name].values[:-1], db_values))
+        self.spec_dict["columns"][col_name]["original_values"] = (
+            orig_df.map(lambda x: aliases.get(x, x)))
 
     def _generate_from_sql(self, col_name, col_attrs, complete=False, db_path=None):
         '''
@@ -348,7 +360,16 @@ class CategoricalDataGenerator:
         # alternatively, if the sql df is a lookup and column there match the spec, we
         # make sure to take those columns that match.
         if set([col_name] + paired_cols).issubset(set(sql_df.columns)):
-            sql_df = sql_df[[col_name] + paired_cols]
+            selected_cols = [col_name] + paired_cols
+
+            # a random column is only here because it's over the inline_limit, so its
+            # values are in a temp table. probability_vector in that table is how
+            # save_probabilities reaches the sampling below; without the flag the
+            # stored probabilities are uniform.
+            if anon_set == "random" and "probability_vector" in sql_df.columns:
+                selected_cols.append("probability_vector")
+
+            sql_df = sql_df[selected_cols]
 
         # rename sql_df columns to be same as original + paired; zip is
         # only going to pair up columns up to the shorter list!
@@ -359,6 +380,22 @@ class CategoricalDataGenerator:
             )),
             inplace=True
         )
+
+        # a DB set column over the inline_limit has its source probabilities in a temp
+        # table (uniform unless save_probabilities was used). Apply them in order to
+        # the values from the set, if the table has enough rows to cover them all.
+        marker = col_attrs.get("original_values")
+        if (anon_set != "random" and isinstance(marker, str)
+                and marker.startswith(f"{ORIGINAL_VALUES_DB}: temp_")):
+
+            saved_df = query_exhibit_database(
+                marker.split(": ", 1)[1], distinct=False, db_path=db_path)
+            saved_probs = saved_df.loc[
+                saved_df.iloc[:, 0] != MISSING_DATA_STR, "probability_vector"]
+
+            if len(sql_df) <= len(saved_probs):
+                sql_df = sql_df.assign(
+                    probability_vector=saved_probs.iloc[:len(sql_df)].to_numpy())
 
         # the stored table includes the Missing data row, which mustn't be sampled;
         # nulls are added later, according to miss_probability
@@ -371,7 +408,8 @@ class CategoricalDataGenerator:
         else:
             if "probability_vector" in sql_df.columns:
                 probs = sql_df["probability_vector"].astype(float).values
-                probs = probs / probs.sum()
+                # all zeros at miss_probability 1; every row is nulled afterwards
+                probs = probs / probs.sum() if probs.sum() else None
                 sql_df.drop(columns="probability_vector", inplace=True)
                 idx = self.rng.choice(a=len(sql_df), p=probs, size=self.num_rows)
             else:
@@ -425,6 +463,22 @@ class CategoricalDataGenerator:
 
         if col_attrs["uniques"] == 0:
             return generate_placeholder_df_with_missing_data(col_name, paired_cols, 1)
+
+        anon_set = col_attrs["anonymising_set"]
+
+        if callable(anon_set) or anon_set.strip().upper()[:6] == "SELECT":
+            raise ValueError(
+                f"cross_join_all_unique_values isn't supported for {col_name} "
+                "because its anonymising_set is SQL or a custom function")
+
+        # take values from the DB set so that original values are never shown
+        if anon_set != "random" and not anon_set.startswith("regex="):
+            sql_df = self._generate_from_sql(col_name, col_attrs, complete=True)
+
+            if has_inline_values(self.spec_dict, col_name):
+                self._alias_original_values(col_name, sql_df[col_name].unique())
+
+            return sql_df
 
         # all cat. columns have a missing data placeholder as -1 row so we exclude it
         if paired_cols:
@@ -680,7 +734,7 @@ class CategoricalDataGenerator:
             a = a.flatten()
             p = p.flatten().astype(float)
 
-            if orig_vals is not None:
+            if isinstance(orig_vals, pd.DataFrame):
                 for j, val in enumerate(a):
                     if val in orig_vals.index:
                         p_weight = float(orig_vals.loc[val, "probability_vector"])
