@@ -1974,6 +1974,24 @@ class CategoricalColumn(BaseColumn):
         if inputs["is_sql"]:
             return ORIGINAL_VALUES_SQL
         if inputs["is_db"]:
+            # A DB set, like mountains, only renames the values. If the column also has its own
+            # categories (e.g. anonymising_set was edited in the YAML), keep the table so
+            # that their probabilities and weights still apply.
+            names  = inputs["category_names"]
+            n_real = len(names) - (MISSING_DATA_STR in names)
+
+            if 0 < n_real <= self.inline_limit:
+                if self["uniques"] <= n_real:
+                    return self._build_original_values_df()
+
+                # there is nothing to say how likely the extra values should be
+                warnings.warn(
+                    f"Column {self.name!r} asks for {self['uniques']} uniques, but only "
+                    f"has {n_real} categories; their probabilities and weights are "
+                    "ignored.",
+                    UserWarning
+                )
+            # Where the number of category names exceeds inline_limit, return a string marker
             table_name = self._inputs["anon_set"].split(".", 1)[0].strip()
             return f"{ORIGINAL_VALUES_DB}: {table_name}"
         if inputs["is_function"]:
