@@ -18,6 +18,7 @@ from ..constants import (
     ORIGINAL_VALUES_DB,
     MISSING_DATA_STR, ORIGINAL_VALUES_REGEX, ORIGINAL_VALUES_PAIRED)
 from ..utils import get_attr_values, has_inline_values, shuffle_data
+from ..spec import ColumnType
 from ..sql import query_exhibit_database, check_table_exists, execute_sql, create_temp_table
 from ..linkage.hierarchical import generate_linked_anon_df
 from ..linkage.matrix import generate_user_linked_anon_df
@@ -719,14 +720,12 @@ class CategoricalDataGenerator:
         # table.
         probas = {}
         orig_vals = None
+        col = self.spec_dict["columns"][col_name]
 
-        try:
-            orig_vals = self.spec_dict["columns"][col_name]["original_values"]
-            if isinstance(orig_vals, pd.DataFrame):
+        if col["type"] == ColumnType.CATEGORICAL:
+            orig_vals = col["original_values"]
+            if isinstance(orig_vals, pd.DataFrame) and not orig_vals.empty:
                 orig_vals = orig_vals.set_index(col_name)
-        # if we don't have original_values in the column spec, it's a date
-        except KeyError:
-            pass
 
         # grouped returns group key plus DataFrame containing all rows belonging to that group
         # the group key is a tuple in both 3.x and 4.x Pandas so i[0] is future-proof

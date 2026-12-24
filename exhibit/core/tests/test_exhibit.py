@@ -21,7 +21,7 @@ from exhibit.db import db_util
 # Module under test
 from exhibit.core import exhibit as tm
 
-class exhibitTests(unittest.TestCase):
+class TestExhibit(unittest.TestCase):
     '''
     Main test suite; command line arguments are mocked
     via @patch decorator; internal intermediate functions

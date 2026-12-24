@@ -25,7 +25,7 @@ from exhibit.core.constants import MISSING_DATA_STR
 # Module under test
 from exhibit.core.generate import categorical as tm
 
-class categoricalTests(unittest.TestCase):
+class TestCategorical(unittest.TestCase):
     '''
     Doc string
     '''
