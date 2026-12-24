@@ -1977,6 +1977,15 @@ class CategoricalColumn(BaseColumn):
         if inputs["is_regex"]:
             return ORIGINAL_VALUES_REGEX
         if inputs["is_sql"]:
+            # SQL decides which values a row can take, but if the column also has its own
+            # categories (e.g. anonymising_set was edited in the YAML), keep the table so
+            # that their probabilities and weights still apply to the values it returns.
+            names  = inputs["category_names"] or []
+            n_real = len(names) - (MISSING_DATA_STR in names)
+
+            if 0 < n_real <= self.inline_limit:
+                return self._build_original_values_df()
+
             return ORIGINAL_VALUES_SQL
         if inputs["is_db"]:
             # A DB set, like mountains, only renames the values. If the column also has its own
