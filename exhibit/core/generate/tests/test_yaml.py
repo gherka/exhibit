@@ -240,9 +240,6 @@ class TestYAML(unittest.TestCase):
 
     def test_db_set_keeps_probabilities_and_weights(self):
         """
-
-        #TODO: fix so that the test passes
-
         End-to-end using skewed DataFrame to generate an espec, write YAML, modify YAML,
         read it and generate demonstrator data from the modified YAML spec.
 
@@ -296,8 +293,6 @@ class TestYAML(unittest.TestCase):
 
     def test_exhibit_spec_db_set_keeps_probabilities_and_weights(self):
         """
-        #TODO: Fix so that the test passes. Same issue as with test_db_set_keeps_probabilities_and_weights
-
         Check that probabilities and weights in a hand-written ExhibitSpec() behave
         as expected: when using a DB set on a column where the number of categories is
         within inline_limit, original weights and probabilities are used.

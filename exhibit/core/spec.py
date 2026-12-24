@@ -1553,12 +1553,13 @@ class CategoricalColumn(BaseColumn):
         part of the ExhibitSpec. It will also be used in the table name in case column data needs
         to be stored in the DB.
     category_names    : list, optional
-        Categories to generate. Required when anon_set='random'; invalid otherwise.
+        Categories to generate. Required when anon_set='random'. Optional for DB
+        sets, where the set only renames them.
     uniques           : int, optional
         Number of unique category names to use during generation.
         Doesn't have to match the real (i.e. non-MISSING) number of categories,
         but has to be at least 1 and cannot exceed the number of categories.
-        Defaults to the total number of real categories, or 1 if anon_set mode is not `random`.
+        Defaults to the total number of real categories, or 1 if there are none.
     category_probs    : list, optional
         Probabilities matching category_names in order. Defaults to equal
         probabilities. Must sum to 1 and have the same length as category_names.
@@ -1673,7 +1674,10 @@ class CategoricalColumn(BaseColumn):
                 "there is no placeholder default"
             )
 
-        if is_random:
+        # DB set columns can also have categories: the set renames them, while their
+        # probabilities and weights still apply, so they need the same checks and
+        # defaults (most importantly uniques) as random columns
+        if is_random or (is_db and category_names):
 
             # If providing missing data (using MISSING_DATA_STR placeholder), make sure it's
             # inlcuded at the end of the category list (similarly for its probability)
@@ -1713,7 +1717,8 @@ class CategoricalColumn(BaseColumn):
                 "Number of uniques can only be zero if missing probability is set to 1."
               )
 
-            if uniques is not None and uniques > real_category_count:
+            # only random columns are limited to their categories; DB sets can supply more
+            if is_random and uniques is not None and uniques > real_category_count:
                 raise ValueError(
                     f"Supplied uniques ({uniques}) exceeds "
                     f"number of categories ({real_category_count})")
