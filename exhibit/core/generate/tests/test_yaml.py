@@ -362,8 +362,6 @@ class TestYAML(unittest.TestCase):
 
     def test_custom_function_column_with_and_without_weights(self):
         """
-        #TODO: Fix test to match the code; NOT the other way round.
-        #
         A custom function column can't have original_values DF so
         passing in weights has no effect.
         """
@@ -392,7 +390,10 @@ class TestYAML(unittest.TestCase):
         means = result.groupby("weighted")["num"].mean()
 
         self.assertEqual(set(result["plain"]), {"x", "y"})
-        self.assertGreater(means["a"], 5 * means["b"])
+        # the 0.9 / 0.1 weights are ignored, so with no dispersion every row gets
+        # the same share of target_sum
+        self.assertEqual(set(result["weighted"]), {"a", "b"})
+        self.assertEqual(means["a"], means["b"])
 
     def test_cross_join_is_not_valid_for_custom_functions(self):
         """
