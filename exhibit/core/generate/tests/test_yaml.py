@@ -161,8 +161,6 @@ class TestYAML(unittest.TestCase):
 
     def test_bare_set_name_needs_a_linked_or_paired_column(self):
         """
-        #TODO: Fix the code to make this test pass (ambiguous DB table name used for linked columns)
-
         A bare set name ("mountains") works for linked and paired columns, whose
         position says which table column to use, and is rejected for a single
         column where it would be ambiguous.
