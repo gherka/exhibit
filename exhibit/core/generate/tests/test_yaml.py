@@ -318,11 +318,6 @@ class TestYAML(unittest.TestCase):
 
     def test_sql_anonymising_set_uses_probabilities_and_weights(self):
         """
-        #TODO: "hosp" is alphabetically before "sex" so "sex" is not
-        available to custom SQL; fix is to make sure columns with custom SQL
-        are generated AFTER normal categorical.
-
-
         A column can take its values from a SQL statement:
         weights / probabilities from the original_values still apply
         to the values it returns.
