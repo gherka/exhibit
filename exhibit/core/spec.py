@@ -1640,7 +1640,7 @@ class CategoricalColumn(BaseColumn):
         # table or table.column, which must exist in the Exhibit DB so typos are caught here;
         # a bare table name (mountains) only makes sense for linked or paired columns, where
         # position says which table column to use; for a single column it is rejected when
-        # the data is generated (see generate/weights.py)
+        # the data is generated (see generate/categorical.py)
         is_db       = (is_str and not (is_random or is_regex or is_sql)
                        and re.fullmatch(r"\w+(\.\w+)?", anon_set) is not None
                        and check_table_exists(anon_set))

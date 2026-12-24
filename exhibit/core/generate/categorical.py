@@ -355,6 +355,16 @@ class CategoricalDataGenerator:
             table_name, *sql_column = anon_set.split(".")
             sql_df = query_exhibit_database(table_name, sql_column, uniques)
 
+            # a bare set name is resolved by position in a pair (linked groups are
+            # handled elsewhere) or by a matching column name. Without either we'd
+            # silently take the first column, so ask the user to name one instead.
+            if (not sql_column and not paired_cols
+                    and col_name not in sql_df.columns and len(sql_df.columns) > 1):
+                raise ValueError(
+                    f"anonymising_set '{anon_set}' for {col_name} names no column, "
+                    "which only works for linked or paired columns. Use "
+                    f"'{anon_set}.<column>' instead.")
+
         # if sql df is an anonymising set with different column names, like mountains,
         # we want to rename them to the actual column names used in the spec;
         # alternatively, if the sql df is a lookup and column there match the spec, we
