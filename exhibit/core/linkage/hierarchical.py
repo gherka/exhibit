@@ -8,6 +8,7 @@ the matrix module.
 # Standard library imports
 from itertools import combinations
 from collections import deque, defaultdict
+import warnings
 
 # External library imports
 import pandas as pd
@@ -15,7 +16,7 @@ import numpy as np
 
 # Exhibit import
 from ..utils import exceeds_inline_limit, has_inline_values, is_paired
-from ..sql import query_exhibit_database
+from ..sql import query_exhibit_database, check_table_exists
 from ..constants import MISSING_DATA_STR, ORIGINAL_VALUES_PAIRED
 
 # EXPORTABLE METHODS & CLASSES
@@ -497,6 +498,102 @@ class _LinkedDataGenerator:
         #all relevant linked data is pulled from SQL into sql_df attribute
         self.sql_df = self.build_sql_dataframe()
 
+        # a DB set usually has more values than the spec asks for, so all three
+        # scenarios may need it, and original_values, cut down first
+        if self.anon_set != "random":
+            if self.scenario != 1:
+                self._trim_original_values()
+            self.sql_df = self.select_db_values()
+
+    def _trim_original_values(self):
+        '''
+        If uniques was lowered in the spec, drop the surplus rows of the base column's
+        original_values (Missing data, the last row, stays). Surplus rows are never
+        given a DB value, so their original values would end up in the output.
+        '''
+
+        column = self.spec_dict["columns"][self.base_col]
+        orig_df = column["original_values"]
+        surplus = orig_df.index[self.base_col_unique_count:-1]
+        column["original_values"] = orig_df.drop(surplus)
+
+    def select_db_values(self):
+        '''
+        Cut a DB set down so that each linked column has the number of unique values
+        it asks for in the spec, shared between parents in the same proportions as in
+        the source data.
+
+        Without source data (a hand-built spec), children are shared out evenly.
+
+        The set is returned unchanged if the scenario would get the numbers right
+        anyway, which keeps the output for such specs as it was. It's also returned
+        unchanged, with a warning, if it can't provide the numbers asked for.
+        '''
+
+        def _has_requested_uniques(df, cols, expected_uniques):
+            return [df[c].nunique() for c in cols] == expected_uniques
+
+        columns = self.spec_dict["columns"]
+        cols = [c for c in self.linked_cols if not is_paired(self.spec_dict, c)]
+        uniques = [columns[c]["uniques"] for c in cols]
+
+        # scenario 1 draws from the whole set; 2 and 3 from the first N base values
+        used = self.sql_df
+        if self.scenario in (2, 3):
+            first_n = used[self.base_col].unique()[:self.base_col_unique_count]
+            used = used[used[self.base_col].isin(first_n)]
+
+        # check if the used SQL DF has matching number of uniques across all cols
+        # or any of the linked columns has zero uniques meanings an all-null column
+        if _has_requested_uniques(used, cols, uniques) or 0 in uniques:
+            return self.sql_df
+
+        # We can't use self.sql_df AS IS so have to adjust it to make sure we
+        # arrive at the requested combination of uniques across all linked cols
+        # raise a UserWarning if unable to.
+        table_name = f"temp_{self.id}_{self.linked_group[0]}"
+
+        source = (
+            query_exhibit_database(table_name) if check_table_exists(table_name)
+            else pd.DataFrame(columns=cols)
+        )
+
+        if set(cols).issubset(source.columns):
+
+            # nulls are added later, according to miss_probability
+            source = source.loc[(source[cols] != MISSING_DATA_STR).all(axis=1), cols]
+            source = source.drop_duplicates(subset=[cols[-1]])
+
+            # no parent can be given more children than the set's largest one has
+            pool = self.sql_df.drop_duplicates(subset=[cols[-1]])
+            limits = [pool[cols[0]].nunique()] + [
+                pool.groupby(cols[:i])[cols[i]].nunique().max()
+                for i in range(1, len(cols))
+            ]
+
+            shape = _shape_hierarchy(source, cols, uniques, limits)
+
+            if shape is not None:
+
+                matches = _match_hierarchy(shape, pool, cols)
+
+                if matches is not None:
+
+                    result = pool.loc[[matches[i] for i in shape.index]]
+
+                    # final guard before returning
+                    if _has_requested_uniques(result, cols, uniques):
+                        # scenarios rely on the index matching row positions
+                        return result.reset_index(drop=True)
+
+        warnings.warn(
+            f"Couldn't get the number of unique values in {', '.join(cols)} that the "
+            f"spec asks for from {self.anon_set}, so the numbers may differ.",
+            UserWarning
+        )
+
+        return self.sql_df
+
     def build_sql_dataframe(self):
         '''
         Values for linked columns can be drawn either from the original values stored
@@ -715,6 +812,9 @@ class _LinkedDataGenerator:
                 .sort_values()
                 .unique()[0:self.base_col_unique_count])
 
+        if self.anon_set != "random":
+            base_col_prob = self.apply_parent_probabilities(base_col_vals, base_col_prob)
+
         base_col_series = pd.Series(
             data=self.rng.choice(
                 a=base_col_vals,
@@ -779,6 +879,9 @@ class _LinkedDataGenerator:
                 .unique()[0:self.base_col_unique_count])
 
 
+        if self.anon_set != "random":
+            base_col_prob = self.apply_parent_probabilities(base_col_vals, base_col_prob)
+
         base_col_series = pd.Series(
             data=self.rng.choice(
                 a=base_col_vals,
@@ -797,6 +900,55 @@ class _LinkedDataGenerator:
             )
 
         return linked_df
+
+    def apply_parent_probabilities(self, base_col_vals, base_col_prob):
+        '''
+        Adjust the base column's probabilities so that parent columns with their own
+        probabilities in the spec keep their split. The base column's probabilities
+        then only divide up each parent's share between its children.
+
+        As with the base column, DB values replace a parent's original_values by
+        position, so no knowledge of which names belonged together is needed.
+        '''
+
+        nodes = (
+            self.sql_df[self.sql_df[self.base_col].isin(base_col_vals)]
+            .drop_duplicates(subset=[self.base_col]))
+        probs = pd.Series(base_col_prob, index=base_col_vals)
+
+        # lowest parent first, so that the split higher up is applied last and holds
+        for col in reversed(self.linked_cols[:self.base_col_pos]):
+
+            column = self.spec_dict["columns"][col]
+            orig_df = column.get("original_values")
+
+            # parents over the inline_limit have no probabilities to apply
+            if not isinstance(orig_df, pd.DataFrame):
+                continue
+
+            db_values = nodes[col].unique()
+            # as for the base column, surplus rows go if uniques was lowered
+            orig_df = orig_df.drop(orig_df.index[column["uniques"]:-1])
+
+            if len(orig_df) - 1 != len(db_values):
+                continue
+
+            # using DB names also lets the parent's numerical weights apply
+            aliases = dict(zip(orig_df[col].iloc[:-1], db_values))
+            column["original_values"] = orig_df.map(
+                lambda x, names=aliases: names.get(x, x))
+
+            shares = pd.Series(
+                orig_df["probability_vector"].iloc[:-1].astype(float).to_numpy(),
+                index=db_values)
+            parent = nodes.set_index(self.base_col)[col].loc[base_col_vals]
+            within = probs / probs.groupby(parent).transform("sum")
+            adjusted = within.fillna(0) * parent.map(shares)
+
+            if adjusted.sum():
+                probs = adjusted / adjusted.sum()
+
+        return probs.to_numpy()
 
     def add_paired_columns(self, linked_df):
         '''
@@ -832,6 +984,118 @@ class _LinkedDataGenerator:
                     on=c)
 
         return linked_df
+
+def _source_positions(source, cols):
+    '''
+    Describe each source row by position instead of values, starting from zero.
+    '''
+
+    rows = list(source[cols].itertuples(index=False, name=None))
+    children = defaultdict(set)
+
+    for row in rows:
+        for depth, value in enumerate(row):
+            children[row[:depth]].add(value)
+
+    places = {
+        parent: {value: i for i, value in enumerate(sorted(values))}
+        for parent, values in children.items()
+    }
+
+    return [
+        tuple(places[row[:depth]][value] for depth, value in enumerate(row))
+        for row in rows
+    ]
+
+def _shape_hierarchy(source, cols, uniques, limits):
+    '''
+    Plan a hierarchy with the requested number of unique values in each column, where
+    every parent has at least one child and children are shared out in proportion to
+    the source data. When the numbers are the same as in the source, so is the shape.
+
+    Returns a dataframe of positions (see _source_positions), one row per value of
+    the last column, or None if the numbers aren't possible.
+
+    For example, if in original data, you have 2 boards: X and Y, with linked sites
+    spread out like so: X0-X6 and Y0-Y1, then this function will return a DataFrame:
+        board  site
+        0     0
+        0     1
+        0     2
+        0     3
+        0     4
+        0     5
+        1     0
+        1     1
+    '''
+
+    positions = _source_positions(source, cols)
+    nodes = [()]
+
+    for depth, (n, limit) in enumerate(zip(uniques, limits)):
+
+        # number of children each parent has in the source; parents that the source
+        # doesn't have (uniques was raised) are treated as having one
+        weights = [
+            len({p[depth] for p in positions if p[:depth] == node}) or 1
+            for node in nodes
+        ]
+
+        # every parent needs a child and none can have more than the limit
+        if not len(nodes) <= n <= len(nodes) * limit:
+            return None
+
+        counts = [1] * len(nodes)
+
+        # hand out the rest one at a time to the parent furthest below its share
+        for _ in range(n - len(nodes)):
+            i = max(
+                (i for i in range(len(nodes)) if counts[i] < limit),
+                key=lambda i: weights[i] / (counts[i] + 0.5))
+            counts[i] += 1
+
+        nodes = [node + (j,) for node, count in zip(nodes, counts) for j in range(count)]
+
+    return pd.DataFrame(nodes, columns=cols)
+
+def _match_hierarchy(source, pool, cols):
+    '''
+    Match every row in source to a row in pool so that values which share a parent
+    in one also share a parent in the other. Both have cols ordered from ancestor
+    to descendant and one row per value of the last column.
+
+    This is so that
+
+    Returns {source index : pool index} or None if pool can't hold the hierarchy.
+    '''
+
+    if len(cols) == 1:
+        if len(source) > len(pool):
+            return None
+        return dict(zip(source.index, pool.index))
+
+    col, *rest = cols
+    free = [group for _, group in pool.groupby(col, sort=False)]
+    result = {}
+
+    # place the biggest source groups first so that small ones don't take their room
+    groups = [group for _, group in source.groupby(col, sort=False)]
+
+    for group in sorted(groups, key=len, reverse=True):
+
+        for i, candidate in enumerate(free):
+
+            matches = _match_hierarchy(group, candidate, rest)
+
+            if matches is not None:
+                result.update(matches)
+                del free[i]
+                break
+
+        else:
+            return None
+
+    return result
 
 def _merge_common_member_tuples(paired_tuples):
     '''

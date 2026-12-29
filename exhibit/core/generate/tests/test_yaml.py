@@ -446,8 +446,6 @@ class TestYAML(unittest.TestCase):
 
     def test_linked_db_set_columns_respect_uniques(self):
         """
-        #TODO: fix code so that this test passes.
-
         Linked columns drawing from a DB set have as many values as they ask for,
         and keep the probabilities of the most granular column.
         """
@@ -477,6 +475,83 @@ class TestYAML(unittest.TestCase):
         self.assertTrue(
             set(zip(result["board"], result["site"])).issubset(
                 set(zip(mountains["range"], mountains["peak"]))))
+
+    def test_linked_db_set_columns_follow_uniques_in_every_scenario(self):
+        """
+        Which columns are over the inline_limit decides how linked data is generated.
+        In every case the output has the uniques in the spec, edited or not, keeps
+        the DB set's hierarchy and never shows source values.
+        """
+
+        # board X has six sites and most of the rows, board Y has two
+        sites = [f"X{i}" for i in range(6)] * 150 + ["Y0", "Y1"] * 50
+        df = pd.DataFrame({"board" : [x[0] for x in sites], "site" : sites})
+
+        mountains = query_exhibit_database("mountains")
+        db_pairs = set(zip(mountains["range"], mountains["peak"]))
+
+        # nothing over the limit, just site and both columns
+        for limit in [50, 3, 1]:
+            # unedited, fewer sites and more sites
+            for uniques, per_board in [(8, [2, 6]), (4, [1, 3]), (16, [6, 10])]:
+                with self.subTest(inline_limit=limit, uniques=uniques):
+
+                    def use_db_set(yml, uniques=uniques):
+                        yml = self._set_column_key(
+                            yml, "board", "anonymising_set", "mountains.range")
+                        yml = self._set_column_key(
+                            yml, "site", "anonymising_set", "mountains.peak")
+                        return self._set_column_key(yml, "site", "uniques", uniques)
+
+                    result = self._generate(df, inline_limit=limit, edit=use_db_set)
+                    # raising uniques above the listed values drops probabilities,
+                    # which changes the split between boards, but not the totals
+                    counts = result.astype(str).groupby("board")["site"].nunique()
+
+                    self.assertEqual(result["site"].nunique(), uniques)
+                    self.assertEqual(len(counts), 2)
+                    # board keeps its split wherever its probabilities are in the spec
+                    if limit > 1:
+                        self.assertAlmostEqual(
+                            result["board"].value_counts(normalize=True).iloc[0],
+                            0.9, delta=0.05)
+                    if uniques <= 8:
+                        self.assertListEqual(sorted(counts), per_board)
+                    self.assertTrue(set(zip(result["board"], result["site"])) <= db_pairs)
+
+    def test_linked_db_set_that_cannot_provide_the_uniques_warns(self):
+        """
+        Two mountain ranges have twenty peaks between them.
+        """
+
+        sites = [f"X{i}" for i in range(6)] * 15 + ["Y0", "Y1"] * 5
+        df = pd.DataFrame({"board" : [x[0] for x in sites], "site" : sites})
+
+        def use_db_set(yml):
+            yml = self._set_column_key(
+                yml, "board", "anonymising_set", "mountains.range")
+            yml = self._set_column_key(
+                yml, "site", "anonymising_set", "mountains.peak")
+            return self._set_column_key(yml, "site", "uniques", 25)
+
+        with self.assertWarnsRegex(UserWarning, "unique values"):
+            self._generate(df, inline_limit=1, edit=use_db_set)
+
+    def test_db_set_with_fewer_uniques_than_categories_warns(self):
+        """
+        Only the first N rows of original_values are used when uniques is lowered.
+        """
+
+        df = pd.DataFrame({"cat" : ["a", "b", "c", "d"] * 25})
+
+        def use_db_set(yml):
+            yml = self._set_column_key(yml, "cat", "anonymising_set", "mountains.peak")
+            return self._set_column_key(yml, "cat", "uniques", 2)
+
+        with self.assertWarnsRegex(UserWarning, "first 2 are used"):
+            result = self._generate(df, edit=use_db_set)
+
+        self.assertEqual(result["cat"].nunique(), 2)
 
     def test_save_probabilities_with_an_all_null_column(self):
         """

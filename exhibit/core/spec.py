@@ -1996,6 +1996,15 @@ class CategoricalColumn(BaseColumn):
 
             if 0 < n_real <= self.inline_limit:
                 if self["uniques"] <= n_real:
+                    # values are matched to rows by position, so the last rows go unused
+                    if 0 < self["uniques"] < n_real:
+                        warnings.warn(
+                            f"Column {self.name!r} asks for {self['uniques']} uniques, but "
+                            f"has {n_real} categories; only the probabilities and weights "
+                            f"of the first {self['uniques']} are used.",
+                            UserWarning
+                        )
+
                     return self._build_original_values_df()
 
                 # there is nothing to say how likely the extra values should be
