@@ -672,28 +672,21 @@ class TestYAML(unittest.TestCase):
 
     def test_db_set_column_over_inline_limit_uses_saved_probabilities(self):
         """
-        # TODO: rewrite after fixing bug with temp_table marker
-        #
-        The source probabilities are saved in a temp table and applied in order to
-        the values of the DB set. The spec is changed as a dictionary because loading
-        a YAML file replaces the temp table marker with the name of the DB set.
+        The user switches a column with saved probabilities to a DB set by editing
+        the YAML. The values come from the set, in the source proportions.
         """
 
         df = pd.DataFrame({"cat" : ["a"] * 80 + ["b"] * 10 + ["c"] * 10})
 
-        source = Exhibit(
-            command="fromdata", source=df, output="unused",
-            inline_limit=2, save_probabilities={"cat"})
-        spec_dict = source.read_data().generate_spec().spec_dict
-        self._temp_tables.append(spec_dict["metadata"]["id"])
-        spec_dict["columns"]["cat"]["anonymising_set"] = "mountains.peak"
+        result = self._generate(
+            df, anon_set="mountains.peak", inline_limit=2, save_probabilities={"cat"})
 
-        target = Exhibit(command="fromspec", source=spec_dict, output="dataframe")
-        target.read_spec().execute_spec()
+        mountains = query_exhibit_database("mountains")
+        shares = result["cat"].astype(str).value_counts(normalize=True)
 
-        self.assertEqual(target.anon_df["cat"].nunique(), 3)
-        self.assertGreater(
-            target.anon_df["cat"].value_counts(normalize=True).iloc[0], 0.6)
+        self.assertEqual(len(shares), 3)
+        self.assertTrue(set(shares.index) <= set(mountains["peak"]))
+        self.assertGreater(shares.iloc[0], 0.6)
 
 if __name__ == "__main__" and __package__ is None:
     #overwrite __package__ builtin as per PEP 366

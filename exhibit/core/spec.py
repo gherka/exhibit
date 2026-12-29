@@ -2079,6 +2079,33 @@ class CategoricalColumn(BaseColumn):
         if it's too large to be rendered in YAML comfortably.
 
         This is only relevant if the column is attached to an ExhibitSpec.
+
+        Which marker a column over the inline_limit gets:
+
+            random : "See DB table: temp_<id>_<column>", a table of its own, always.
+                     It holds the source probabilities if the column was in
+                     save_probabilities, and uniform ones if it wasn't.
+            DB set : "See DB table: <set name>", unless its probabilities aren't
+                     uniform, in which case it gets a table of its own, as above.
+
+        The second rule covers this scenario:
+
+            1. A spec is generated with save_probabilities for a column over the
+               inline_limit, which gets a temp_ marker.
+            2. The user edits its anonymising_set in the YAML, say from random to
+               mountains.peak.
+            3. Loading the YAML reads the table back into category names and
+               probabilities, and then exports the spec again, which is here.
+            4. Returning the set's name would leave no link to the table, so the
+               saved probabilities would be lost and values drawn uniformly.
+
+        save_probabilities itself isn't recorded in the spec, so the probabilities
+        are the only sign that there is something to keep. Uniform ones can safely be
+        dropped as drawing from the set is uniform anyway. The same rule applies to
+        a hand-built DB set column with category_probs that aren't uniform.
+
+        During generation, the probabilities in the table are applied in order to
+        the values from the set (see generate/categorical.py).
         '''
 
         out = dict(self._attrs)
@@ -2087,7 +2114,13 @@ class CategoricalColumn(BaseColumn):
         names  = inputs["category_names"]
         n_real = len(names) - (MISSING_DATA_STR in names)
 
-        if inputs["is_random"] and n_real > self.inline_limit and self._espec is not None:
+        # see the docstring: which columns over the inline_limit keep their own table
+        probs = inputs["category_probs"][:n_real]
+        has_uniform_probs = len(set(probs)) <= 1
+        keeps_db_probs = inputs["is_db"] and not has_uniform_probs
+
+        if ((inputs["is_random"] or keeps_db_probs)
+                and n_real > self.inline_limit and self._espec is not None):
             out["original_values"] = self._write_original_values_to_db()
         else:
             out["original_values"] = self["original_values"]
