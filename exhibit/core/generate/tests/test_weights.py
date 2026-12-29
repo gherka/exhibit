@@ -12,7 +12,7 @@ import pandas as pd
 from exhibit.core.sql import create_temp_table
 from exhibit.db import db_util
 from exhibit.core.constants import (
-    ORIGINAL_VALUES_DB, ORIGINAL_VALUES_PAIRED, MISSING_DATA_STR)
+    ORIGINAL_VALUES_DB, MISSING_DATA_STR)
 
 # Module under test
 from exhibit.core.generate import weights as tm
@@ -192,6 +192,59 @@ class weightsTests(unittest.TestCase):
             test_wt[("NumC", "LinkCat2", MISSING_DATA_STR)]["weights"].weight, 0.2)
         self.assertEqual(
             test_wt[("NumC", "LinkCat2", "B1")]["weights"].weight, 0.2)
+
+    def test_weights_of_columns_drawn_from_a_db_set_are_uniform(self):
+        '''
+        The set can be a single column, a whole linked set or a whole paired set
+        '''
+
+        mountains = ["range", "peak"]
+        cases = [
+            # column name, anonymising_set, linked_columns, paired_columns
+            ("peak", "mountains.peak", [], []),
+            ("peak", "mountains", [(1, mountains)], []),
+            ("peak", "mountains", [], ["other"]),
+        ]
+
+        for col, anon_set, linked, paired in cases:
+            with self.subTest(anon_set=anon_set, linked=linked, paired=paired):
+
+                spec_dict = {
+                    "metadata" : {"id" : "unused"},
+                    "linked_columns" : linked,
+                    "columns" : {col : {
+                        "anonymising_set" : anon_set,
+                        "uniques" : 4,
+                        "paired_columns" : paired,
+                    }},
+                }
+
+                result = tm._generate_weights_dataframe_from_sql(
+                    col, spec_dict, ["num"])
+
+                self.assertEqual(set(result["num"]), {0.25})
+                self.assertFalse(result[col].duplicated().any())
+
+    def test_weights_of_linked_random_column_come_from_its_group_table(self):
+        '''
+        The values are in the hierarchy's table; the user linked group (0) that
+        comes before it is passed over
+        '''
+
+        create_temp_table(
+            table_name="temp_weights_cov_1", col_names=["board", "site"],
+            data=[("X", "X0"), ("X", "X1"), ("Y", "Y0")])
+        self._temp_tables.append("temp_weights_cov_1")
+
+        spec_dict = {
+            "metadata" : {"id" : "weights_cov"},
+            "linked_columns" : [(0, ["sex", "age"]), (1, ["board", "site"])],
+            "columns" : {"site" : {"anonymising_set" : "random", "uniques" : 3}},
+        }
+
+        result = tm._generate_weights_dataframe_from_sql("site", spec_dict, ["num"])
+
+        self.assertListEqual(result["site"].to_list(), ["X0", "X1", "Y0"])
 
 if __name__ == "__main__" and __package__ is None:
     #overwrite __package__ builtin as per PEP 366

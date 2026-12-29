@@ -446,6 +446,46 @@ class _LinkedDataGenerator:
     columns in the same linked group can follow different rules,
     depending on the number of unique values and their anonymising
     pattern.
+
+    The example used throughout is a group of ["board", "site"], ordered from parent
+    to child, where board North has sites Ash and Cedar and board South has Birch
+    and Dune.
+
+    Where values and probabilities come from
+    ----------------------------------------
+    source data      : what the spec was generated from. A spec built by hand has none.
+    original_values  : a column's table in the spec: its values, their probabilities
+                       and weights, with Missing data as the last row. Columns with
+                       more uniques than inline_limit have a marker string instead.
+    anonymising set  : "random" reuses the source values; a DB set, like mountains,
+                       replaces them with its own (board -> range, site -> peak).
+    sql_df           : the valid parent / child combinations that rows are drawn
+                       from. For "random", the source combinations saved in the temp
+                       table; for a DB set, rows of that set.
+
+    Scenarios
+    ---------
+    The base column is the most granular column with an original_values table. Its
+    probabilities drive the generation.
+
+        1 : neither board nor site has a table    -> uniform draw from sql_df
+        2 : only board has one (base = board)     -> draw boards by probability, then
+                                                     sites uniformly within each board
+        3 : site has one (base = site)            -> draw sites by probability and
+                                                     look up each site's board
+
+    What a DB set adds
+    ------------------
+    The set usually has far more values than the spec asks for, so before any of the
+    scenarios run:
+
+        1. original_values are cut to the column's uniques (_trim_original_values)
+        2. sql_df is cut to the uniques of every linked column (select_db_values)
+
+    DB values then stand in for the spec's values by position: the first row of
+    original_values becomes the first selected DB value, and so on. Names are never
+    matched, so Ash and Cedar aren't necessarily under the same range. If board also
+    has probabilities, its split is kept (apply_parent_probabilities).
     '''
 
     def __init__(self, spec_dict, linked_group: tuple[int, list[str]], num_rows):
@@ -510,6 +550,8 @@ class _LinkedDataGenerator:
         If uniques was lowered in the spec, drop the surplus rows of the base column's
         original_values (Missing data, the last row, stays). Surplus rows are never
         given a DB value, so their original values would end up in the output.
+
+        Only used in scenarios 2 and 3, where the base column is sure to have a table.
         '''
 
         column = self.spec_dict["columns"][self.base_col]
@@ -528,6 +570,19 @@ class _LinkedDataGenerator:
         The set is returned unchanged if the scenario would get the numbers right
         anyway, which keeps the output for such specs as it was. It's also returned
         unchanged, with a warning, if it can't provide the numbers asked for.
+
+        For example, the spec asks for 2 boards and 4 sites, mapped to mountains:
+        taking the first 4 peaks would give 4 sites that are all in the Alps, so only
+        1 board. Instead, 2 ranges and 2 peaks in each are selected.
+
+        The work is done in two steps:
+
+            _shape_hierarchy : how many children each parent should have
+            _match_hierarchy : which DB rows can be arranged in that shape
+
+        Returns
+        -------
+        A dataframe with the columns of sql_df.
         '''
 
         def _has_requested_uniques(df, cols, expected_uniques):
@@ -537,6 +592,7 @@ class _LinkedDataGenerator:
         cols = [c for c in self.linked_cols if not is_paired(self.spec_dict, c)]
         uniques = [columns[c]["uniques"] for c in cols]
 
+        # "used" is what the scenario would draw from if we changed nothing:
         # scenario 1 draws from the whole set; 2 and 3 from the first N base values
         used = self.sql_df
         if self.scenario in (2, 3):
@@ -551,6 +607,8 @@ class _LinkedDataGenerator:
         # We can't use self.sql_df AS IS so have to adjust it to make sure we
         # arrive at the requested combination of uniques across all linked cols
         # raise a UserWarning if unable to.
+        # "source" is only used to count how many children each parent has; an
+        # empty table means equal shares. Its values never reach the output.
         table_name = f"temp_{self.id}_{self.linked_group[0]}"
 
         source = (
@@ -564,7 +622,9 @@ class _LinkedDataGenerator:
             source = source.loc[(source[cols] != MISSING_DATA_STR).all(axis=1), cols]
             source = source.drop_duplicates(subset=[cols[-1]])
 
-            # no parent can be given more children than the set's largest one has
+            # "pool" is what we can choose from: one row per value of the last column.
+            # limits are, per column, the most values that fit under one parent (for
+            # the first column, the number of values it has)
             pool = self.sql_df.drop_duplicates(subset=[cols[-1]])
             limits = [pool[cols[0]].nunique()] + [
                 pool.groupby(cols[:i])[cols[i]].nunique().max()
@@ -909,8 +969,30 @@ class _LinkedDataGenerator:
 
         As with the base column, DB values replace a parent's original_values by
         position, so no knowledge of which names belonged together is needed.
+
+        For example, board has North 0.9 and South 0.1, and North becomes Alps. The
+        first two sites, Ash and Birch, are given Alpine peaks:
+
+            site    site prob   range      share of range   range prob   result
+            Ash     0.45        Alps       0.9              0.9          0.81
+            Birch   0.05        Alps       0.1              0.9          0.09
+            Cedar   0.45        Caucasus   0.9              0.1          0.09
+            Dune    0.05        Caucasus   0.1              0.1          0.01
+
+        The boards keep their 0.9 / 0.1 split, but the sites' own probabilities only
+        hold relative to other sites on the same board.
+
+        Parameters
+        ----------
+        base_col_vals : DB values of the base column
+        base_col_prob : their probabilities, in the same order
+
+        Returns
+        -------
+        np.ndarray of adjusted probabilities, in the order of base_col_vals
         '''
 
+        # one row per base column value, to look up each value's parents
         nodes = (
             self.sql_df[self.sql_df[self.base_col].isin(base_col_vals)]
             .drop_duplicates(subset=[self.base_col]))
@@ -930,6 +1012,7 @@ class _LinkedDataGenerator:
             # as for the base column, surplus rows go if uniques was lowered
             orig_df = orig_df.drop(orig_df.index[column["uniques"]:-1])
 
+            # pairing by position needs one row for each DB value (-1 is Missing data)
             if len(orig_df) - 1 != len(db_values):
                 continue
 
@@ -941,10 +1024,12 @@ class _LinkedDataGenerator:
             shares = pd.Series(
                 orig_df["probability_vector"].iloc[:-1].astype(float).to_numpy(),
                 index=db_values)
+            # within: each value's share of its parent; multiplied by the parent's share
             parent = nodes.set_index(self.base_col)[col].loc[base_col_vals]
             within = probs / probs.groupby(parent).transform("sum")
             adjusted = within.fillna(0) * parent.map(shares)
 
+            # if every probability is zero there is nothing to rescale, so keep probs
             if adjusted.sum():
                 probs = adjusted / adjusted.sum()
 
@@ -988,6 +1073,17 @@ class _LinkedDataGenerator:
 def _source_positions(source, cols):
     '''
     Describe each source row by position instead of values, starting from zero.
+    Values are numbered in sorted order, separately under each parent.
+
+    For example:
+
+        board   site            position
+        North   Ash       ->    (0, 0)
+        North   Cedar     ->    (0, 1)
+        South   Birch     ->    (1, 0)
+        South   Dune      ->    (1, 1)
+
+    This leaves only the shape of the hierarchy, which is all we need to copy.
     '''
 
     rows = list(source[cols].itertuples(index=False, name=None))
@@ -1013,11 +1109,18 @@ def _shape_hierarchy(source, cols, uniques, limits):
     every parent has at least one child and children are shared out in proportion to
     the source data. When the numbers are the same as in the source, so is the shape.
 
+    Parameters
+    ----------
+    source  : source combinations of cols; empty if there's no source data
+    cols    : linked columns, parent first
+    uniques : how many unique values each column needs
+    limits  : the most values of each column that fit under one parent
+
     Returns a dataframe of positions (see _source_positions), one row per value of
     the last column, or None if the numbers aren't possible.
 
     For example, if in original data, you have 2 boards: X and Y, with linked sites
-    spread out like so: X0-X6 and Y0-Y1, then this function will return a DataFrame:
+    spread out like so: X0-X5 and Y0-Y1, then this function will return a DataFrame:
         board  site
         0     0
         0     1
@@ -1027,6 +1130,11 @@ def _shape_hierarchy(source, cols, uniques, limits):
         0     5
         1     0
         1     1
+
+    With the same source data, asking for other numbers of sites gives:
+
+        4 sites  : 3 for the first board, 1 for the second
+        16 sites : 10 and 6, if no board can have more than 10 (12 and 4 otherwise)
     '''
 
     positions = _source_positions(source, cols)
@@ -1064,7 +1172,12 @@ def _match_hierarchy(source, pool, cols):
     in one also share a parent in the other. Both have cols ordered from ancestor
     to descendant and one row per value of the last column.
 
-    This is so that
+    This is so that the selected DB values have the shape planned by _shape_hierarchy.
+    Works one column at a time: give each source parent a pool parent that has room
+    for all of its children, then do the same for the children.
+
+    For example, a source parent with 6 children can be matched to any mountain range
+    (10 peaks each), but one with 12 children can't be matched at all.
 
     Returns {source index : pool index} or None if pool can't hold the hierarchy.
     '''

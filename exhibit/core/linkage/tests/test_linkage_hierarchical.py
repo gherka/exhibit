@@ -805,6 +805,17 @@ class linkageTests(unittest.TestCase):
         self.assertEqual(test_LDG.base_col, "site")
         assert_frame_equal(test_LDG.sql_df, expected)
 
+    def test_match_hierarchy_returns_none_if_the_pool_is_too_small(self):
+        '''
+        One site can't stand in for two, with or without a parent column
+        '''
+
+        source = pd.DataFrame([(0, 0), (0, 1)], columns=["board", "site"])
+        pool = pd.DataFrame([("N", "a")], columns=["board", "site"])
+
+        self.assertIsNone(tm._match_hierarchy(source, pool, ["board", "site"]))
+        self.assertIsNone(tm._match_hierarchy(source, pool, ["site"]))
+
 if __name__ == "__main__" and __package__ is None:
     #overwrite __package__ builtin as per PEP 366
     __package__ = "exhibit"
