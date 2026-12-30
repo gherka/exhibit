@@ -2114,6 +2114,15 @@ class CategoricalColumn(BaseColumn):
         names  = inputs["category_names"]
         n_real = len(names) - (MISSING_DATA_STR in names)
 
+        # the DB set equivalent of this warning is in _compute_original_values
+        if inputs["is_random"] and 0 < self["uniques"] < n_real:
+            warnings.warn(
+                f"Column {self.name!r} asks for {self['uniques']} uniques, but has "
+                f"{n_real} categories; only the first {self['uniques']} are used. In "
+                "linked columns, every parent that's kept gets at least one of them.",
+                UserWarning
+            )
+
         # see the docstring: which columns over the inline_limit keep their own table
         probs = inputs["category_probs"][:n_real]
         has_uniform_probs = len(set(probs)) <= 1

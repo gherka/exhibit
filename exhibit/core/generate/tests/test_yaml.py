@@ -688,6 +688,150 @@ class TestYAML(unittest.TestCase):
         self.assertTrue(set(shares.index) <= set(mountains["peak"]))
         self.assertGreater(shares.iloc[0], 0.6)
 
+    def test_lowering_uniques_of_a_random_column(self):
+        """
+        Only the first values are used, however the column is generated
+        """
+
+        df = pd.DataFrame({"cat" : ["a", "b", "c", "d"] * 25, "num" : range(100)})
+
+        cases = [
+            # description, inline_limit, cross_join_all_unique_values
+            ("values in the spec",      50, "false"),
+            ("values in the DB",         2, "false"),
+            ("all values cross-joined", 50, "true"),
+        ]
+
+        for description, limit, cross_join in cases:
+            with self.subTest(description):
+
+                def lower_uniques(yml, cross_join=cross_join):
+                    yml = self._set_column_key(yml, "cat", "uniques", 2)
+                    return self._set_column_key(
+                        yml, "cat", "cross_join_all_unique_values", cross_join)
+
+                result = self._generate(df, inline_limit=limit, edit=lower_uniques)
+
+                self.assertListEqual(sorted(result["cat"].unique()), ["a", "b"])
+
+    def test_lowering_uniques_in_linked_random_columns(self):
+        """
+        Fewer values are kept, every kept board still has at least one site and
+        the hierarchy stays valid, whichever scenario generates the data.
+        """
+
+        sites = ["X0", "X1", "X2"] * 30 + ["Y0"] * 10
+        df = pd.DataFrame({"board" : [x[0] for x in sites], "site" : sites})
+
+        cases = [
+            # board uniques, site uniques, sites expected in the output
+            (2, 3, ["X0", "X1", "Y0"]),
+            (2, 2, ["X0", "Y0"]),
+            (1, 3, ["X0", "X1", "X2"]),
+            (1, 2, ["X0", "X1"]),
+        ]
+
+        # both columns listed in the spec, site over the limit, both over it
+        for limit in [50, 3, 1]:
+            for boards, n_sites, expected in cases:
+                with self.subTest(inline_limit=limit, board=boards, site=n_sites):
+
+                    def lower(yml, boards=boards, n_sites=n_sites):
+                        yml = self._set_column_key(yml, "board", "uniques", boards)
+                        return self._set_column_key(yml, "site", "uniques", n_sites)
+
+                    result = self._generate(df, inline_limit=limit, edit=lower)
+
+                    self.assertListEqual(sorted(result["site"].unique()), expected)
+                    self.assertTrue(
+                        (result["board"] == result["site"].str[0]).all())
+
+    def test_lowering_uniques_keeps_renamed_linked_values(self):
+        """
+        Rows of original_values stand for source values by position, so new names
+        and their probabilities must stay with the values they replaced.
+        """
+
+        sites = ["X0", "X1", "X2"] * 30 + ["Y0"] * 10
+        df = pd.DataFrame({"board" : [x[0] for x in sites], "site" : sites})
+
+        def rename_and_lower(yml):
+            for old, new in [("X0", "Ash"), ("Y0", "Dune")]:
+                yml = yml.replace(f"- {old} ", f"- {new} ")
+            return self._set_column_key(yml, "site", "uniques", 2)
+
+        result = self._generate(df, edit=rename_and_lower)
+
+        self.assertSetEqual(
+            set(zip(result["board"], result["site"])), {("X", "Ash"), ("Y", "Dune")})
+        # the source has three rows of X0 for every row of Y0
+        self.assertGreater((result["site"] == "Ash").mean(), 0.6)
+
+    def test_adding_or_deleting_rows_of_linked_random_columns_raises(self):
+        """
+        Rows of original_values are matched to the source values in the DB by
+        position, so their number must stay the same.
+        """
+
+        sites = ["X0", "X1", "X2"] * 30 + ["Y0"] * 10
+        df = pd.DataFrame({"board" : [x[0] for x in sites], "site" : sites})
+
+        def delete(yml, *values):
+            for value in values:
+                yml = re.sub(rf"\n    - {value} +\|[^\n]*", "", yml)
+            return yml
+
+        def add_row(yml):
+            return re.sub(r"(\n    - Y0 +\|[^\n]*)", r"\1\1", yml)
+
+        cases = [
+            ("delete a board", "board",
+                lambda x: self._set_column_key(delete(x, "Y"), "board", "uniques", 1)),
+            ("delete sites", "site",
+                lambda x: self._set_column_key(
+                    delete(x, "X1", "X2"), "site", "uniques", 2)),
+            ("add a site", "site", add_row),
+        ]
+
+        for description, column, edit in cases:
+            with self.subTest(description):
+                with self.assertRaisesRegex(
+                        ValueError, f"original_values of {column} must list"):
+                    self._generate(df, edit=edit)
+
+    def test_uniques_that_linked_random_columns_cannot_meet_raise(self):
+        """
+        Board X only has three sites and two boards need at least two sites.
+        """
+
+        sites = ["X0", "X1", "X2"] * 30 + ["Y0"] * 10
+        df = pd.DataFrame({"board" : [x[0] for x in sites], "site" : sites})
+
+        for limit in [50, 3, 1]:
+            for boards, n_sites in [(1, 4), (2, 1)]:
+                with self.subTest(inline_limit=limit, board=boards, site=n_sites):
+
+                    def lower(yml, boards=boards, n_sites=n_sites):
+                        yml = self._set_column_key(yml, "board", "uniques", boards)
+                        return self._set_column_key(yml, "site", "uniques", n_sites)
+
+                    with self.assertRaisesRegex(ValueError, "unique values for site"):
+                        self._generate(df, inline_limit=limit, edit=lower)
+
+    def test_lowering_uniques_of_a_random_column_warns(self):
+        """
+        The same for columns listed in the spec and those over the inline_limit
+        """
+
+        df = pd.DataFrame({"cat" : ["a", "b", "c", "d"] * 25})
+
+        for limit in [50, 2]:
+            with self.subTest(inline_limit=limit):
+                with self.assertWarnsRegex(UserWarning, "only the first 2 are used"):
+                    self._generate(
+                        df, inline_limit=limit,
+                        edit=lambda yml: self._set_column_key(yml, "cat", "uniques", 2))
+
 if __name__ == "__main__" and __package__ is None:
     #overwrite __package__ builtin as per PEP 366
     __package__ = "exhibit"

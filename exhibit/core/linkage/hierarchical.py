@@ -538,6 +538,11 @@ class _LinkedDataGenerator:
         #all relevant linked data is pulled from SQL into sql_df attribute
         self.sql_df = self.build_sql_dataframe()
 
+        # "random" reuses the source values, which may need cutting down too
+        self._kept_values = {}
+        if self.anon_set == "random":
+            self.sql_df = self.select_source_values()
+
         # a DB set usually has more values than the spec asks for, so all three
         # scenarios may need it, and original_values, cut down first
         if self.anon_set != "random":
@@ -653,6 +658,101 @@ class _LinkedDataGenerator:
         )
 
         return self.sql_df
+
+    def select_source_values(self):
+        '''
+        For "random" columns: if uniques was lowered for any linked column, cut
+        sql_df and original_values down to the values that are kept.
+
+        Columns are handled parent first. Every parent that's kept gets its first
+        child, and the remaining places are filled with the next children in order.
+        "Order" is the sorted order of the source values. Rows of original_values are
+        matched to them by position, as in alias_linked_column_values, so values that
+        were renamed in the spec are handled too.
+
+        For example, board X has sites X0, X1 and X2 and board Y has site Y0:
+
+            uniques             sites kept
+            board 2, site 2  :  X0, Y0      (not X0, X1: board Y needs a site)
+            board 1, site 3  :  X0, X1, X2
+            board 1, site 4  :  ValueError, board X only has three sites
+            board 2, site 1  :  ValueError, each board needs a site
+
+        Missing data isn't counted in uniques and is always kept.
+
+        Returns
+        -------
+        sql_df, unchanged if no uniques were lowered.
+        '''
+
+        columns = self.spec_dict["columns"]
+        cols = [c for c in self.linked_cols if not is_paired(self.spec_dict, c)]
+
+        def _ordered_values(col):
+            # rows of original_values stand for the sorted source values, by position
+            # (they might have been renamed), so there must be one for each value in
+            # the DB. Columns over the inline_limit only have a marker string.
+            orig_df = columns[col].get("original_values")
+            values = sorted(set(self.sql_df[col]) - {MISSING_DATA_STR})
+
+            # the last row is Missing data, which isn't one of the values
+            if isinstance(orig_df, pd.DataFrame) and len(orig_df) - 1 != len(values):
+                raise ValueError(
+                    f"original_values of {col} must list all {len(values)} values "
+                    f"saved in the DB, but lists {len(orig_df) - 1}. Rows can be "
+                    "renamed, but not added or deleted: to use fewer values, lower "
+                    "uniques.")
+
+            return values
+
+        order = {col : _ordered_values(col) for col in cols}
+
+        if all(columns[col]["uniques"] >= len(order[col]) for col in cols):
+            return self.sql_df
+
+        result = self.sql_df
+        parent, parents = None, []
+
+        for col in cols:
+
+            n = columns[col]["uniques"]
+            present = set(result[col])
+            values = [x for x in order[col] if x in present]
+
+            # the first child of each parent; a parent might only have missing data
+            first = []
+            for value in parents:
+                children = set(result.loc[result[parent] == value, col])
+                first.extend([x for x in values if x in children][:1])
+
+            if n > len(values):
+                within = f" under the {parent} values that are kept" if parent else ""
+                raise ValueError(
+                    f"Can't generate {n} unique values for {col}: there are only "
+                    f"{len(values)}{within}.")
+
+            if n < max(len(first), 1):
+                raise ValueError(
+                    f"Can't generate {n} unique values for {col}: at least "
+                    f"{max(len(first), 1)} are needed, one for each {parent or col}.")
+
+            others = [x for x in values if x not in first]
+            parent, parents = col, first + others[:n - len(first)]
+            parents = [x for x in values if x in parents]
+            result = result[result[col].isin(parents + [MISSING_DATA_STR])]
+
+        # original_values of the dropped values go too; Missing data is the last row
+        for col in cols:
+            kept = set(result[col])
+            self._kept_values[col] = [x for x in order[col] if x in kept]
+            orig_df = columns[col].get("original_values")
+
+            if isinstance(orig_df, pd.DataFrame):
+                rows = [i for i, x in enumerate(order[col]) if x in kept]
+                columns[col]["original_values"] = orig_df.iloc[rows + [-1]]
+
+        # scenarios rely on the index matching row positions
+        return result.reset_index(drop=True)
 
     def build_sql_dataframe(self):
         '''
@@ -802,6 +902,11 @@ class _LinkedDataGenerator:
                         exclude_missing=True
                     )[linked_col])
 
+                # if uniques was lowered, only the kept values have rows left
+                kept = getattr(self, "_kept_values", {}).get(linked_col)
+                if kept is not None:
+                    original_col_values = kept
+
                 #potentially, user-edited; Missind data always last
                 current_col_values = orig_vals[linked_col][:-1]
 
@@ -907,10 +1012,8 @@ class _LinkedDataGenerator:
     def scenario_3(self):
         '''
         base_col has original_values, AND it's the most granular column
-        Note that if you delete linked column values from spec, the code
-        will still run, but the aliases will be taken from the top - which
-        might not be desirable if certain values have distinct meaning like
-        "other locations" or "no readmission". Should probably issue a warning.
+        Rows of a "random" column's original_values can be renamed, but adding or
+        deleting them raises a ValueError (see select_source_values).
         '''
 
         base_col_vals = None

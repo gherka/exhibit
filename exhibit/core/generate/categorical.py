@@ -300,6 +300,11 @@ class CategoricalDataGenerator:
 
         if anon_set == "random":
 
+            # if uniques was lowered in the spec, only the first rows are used
+            col_df = col_df.head(target_uniques)
+            col_prob = col_prob[:len(col_df)]
+            col_prob /= col_prob.sum()
+
             col_values = col_df[col_name].to_list()
 
             original_series = pd.Series(
@@ -430,7 +435,8 @@ class CategoricalDataGenerator:
         # the stored table includes the Missing data row, which mustn't be sampled;
         # nulls are added later, according to miss_probability
         if anon_set == "random":
-            sql_df = sql_df.loc[sql_df[col_name] != MISSING_DATA_STR]
+            # as for values in the spec, only the first ones if uniques was lowered
+            sql_df = sql_df.loc[sql_df[col_name] != MISSING_DATA_STR].head(uniques)
 
         #2) GENERATE ANONYMISED ROWS
         if complete:
@@ -510,16 +516,18 @@ class CategoricalDataGenerator:
 
             return sql_df
 
-        # all cat. columns have a missing data placeholder as -1 row so we exclude it
+        # all cat. columns have a missing data placeholder as -1 row so we exclude it,
+        # and only the first rows are used if uniques was lowered in the spec
+        orig_df = col_attrs["original_values"].iloc[:-1].head(col_attrs["uniques"])
+
         if paired_cols:
-            paired_complete_df = (
-                col_attrs["original_values"].iloc[:-1, 0:len(paired_cols)+1])
+            paired_complete_df = orig_df.iloc[:, 0:len(paired_cols)+1].copy()
             paired_complete_df.rename(
                 columns=lambda x: x.replace("paired_", ""), inplace=True)
 
             return paired_complete_df
 
-        return pd.Series(col_attrs["original_values"].iloc[:-1, 0], name=col_name)
+        return pd.Series(orig_df.iloc[:, 0], name=col_name)
 
     def _make_fully_missing_columns_samplable(self):
         '''
